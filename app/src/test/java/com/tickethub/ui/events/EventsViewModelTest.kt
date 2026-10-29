@@ -1,0 +1,66 @@
+package com.tickethub.ui.events
+
+import com.tickethub.R
+import com.tickethub.domain.model.ApiException
+import com.tickethub.ui.auth.UiText
+import com.tickethub.ui.events.FakeEventRepository.Companion.page
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class EventsViewModelTest {
+    private val repo = FakeEventRepository()
+    private fun viewModel() = EventsViewModel(repo, Dispatchers.Unconfined)
+    private val second = previewEvent.copy(id = 13, title = "Otro")
+
+    @Test
+    fun `shows the first page`() {
+        repo.list = { page(listOf(previewEvent), totalPages = 2) }
+        val list = (viewModel().state.list as LoadState.Content).value
+        assertEquals(listOf(previewEvent), list.events)
+        assertEquals(true, list.hasMore)
+    }
+
+    @Test
+    fun `no events is the empty state`() {
+        assertEquals(LoadState.Empty, viewModel().state.list)
+    }
+
+    @Test
+    fun `load more appends the next page`() {
+        repo.list = { f -> if (f.page == 1) page(listOf(previewEvent), 1, 2) else page(listOf(second), 2, 2) }
+        val vm = viewModel()
+        vm.onLoadMore()
+        val list = (vm.state.list as LoadState.Content).value
+        assertEquals(listOf(previewEvent, second), list.events)
+        assertEquals(false, list.hasMore)
+    }
+
+    @Test
+    fun `search sends trimmed q and starts at page 1`() {
+        val vm = viewModel()
+        vm.onQueryChange("  rock ")
+        vm.onSearch()
+        assertEquals("rock", repo.filters.last().q)
+        assertEquals(1, repo.filters.last().page)
+        assertNull(repo.filters.first().q)
+    }
+
+    @Test
+    fun `503 shows a retry that reloads`() {
+        repo.list = { throw ApiException(503, "SERVICE_UNAVAILABLE", "x") }
+        val vm = viewModel()
+        assertEquals(LoadState.Error(UiText.Res(R.string.error_service_unavailable), canRetry = true), vm.state.list)
+        repo.list = { page(listOf(previewEvent)) }
+        vm.onRetry()
+        assertEquals(listOf(previewEvent), (vm.state.list as LoadState.Content).value.events)
+    }
+
+    @Test
+    fun `no network shows the network error with retry`() {
+        repo.list = { throw IOException() }
+        assertEquals(LoadState.Error(UiText.Res(R.string.error_network), canRetry = true), viewModel().state.list)
+    }
+}

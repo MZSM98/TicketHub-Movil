@@ -1,0 +1,138 @@
+package com.tickethub.ui.events
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.tickethub.R
+import com.tickethub.TicketHubApplication
+import com.tickethub.domain.model.Event
+import com.tickethub.domain.model.EventCategory
+import com.tickethub.domain.model.EventStatus
+import com.tickethub.domain.model.Venue
+import com.tickethub.ui.theme.TicketHubTheme
+import java.time.Instant
+
+@Composable
+fun EventsScreen(onEvent: (Long) -> Unit) {
+    val app = LocalContext.current.applicationContext as TicketHubApplication
+    val viewModel = viewModel { EventsViewModel(app.container.eventRepository) }
+    EventsContent(
+        state = viewModel.state,
+        onQueryChange = viewModel::onQueryChange,
+        onSearch = viewModel::onSearch,
+        onRetry = viewModel::onRetry,
+        onLoadMore = viewModel::onLoadMore,
+        onEvent = onEvent,
+    )
+}
+
+@Composable
+private fun EventsContent(
+    state: EventsUiState,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
+    onEvent: (Long) -> Unit,
+) {
+    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
+        Column(Modifier.fillMaxSize().padding(innerPadding)) {
+            Text(stringResource(R.string.events_title), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(16.dp))
+            OutlinedTextField(
+                value = state.query,
+                onValueChange = onQueryChange,
+                label = { Text(stringResource(R.string.events_search)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+                trailingIcon = { TextButton(onClick = onSearch) { Text(stringResource(R.string.events_search_action)) } },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            )
+            when (val list = state.list) {
+                LoadState.Loading -> CenteredLoading()
+                LoadState.Empty -> CenteredMessage(stringResource(R.string.events_empty))
+                is LoadState.Error -> ErrorMessage(list, onRetry)
+                is LoadState.Content -> EventList(list.value, onLoadMore, onEvent)
+            }
+        }
+    }
+}
+
+@Composable
+private fun EventList(list: EventList, onLoadMore: () -> Unit, onEvent: (Long) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(list.events, key = { it.id }) { event -> EventCard(event, onClick = { onEvent(event.id) }) }
+        if (list.hasMore) {
+            item {
+                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) {
+                    if (list.loadingMore) CircularProgressIndicator()
+                    else TextButton(onClick = onLoadMore) { Text(stringResource(R.string.events_load_more)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EventCard(event: Event, onClick: () -> Unit) {
+    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clickable(onClick = onClick)) {
+        PosterPlaceholder(height = 96.dp)
+        Column(Modifier.padding(12.dp)) {
+            Text(event.title, style = MaterialTheme.typography.titleMedium)
+            Text(formatEventDate(event.startsAt), style = MaterialTheme.typography.bodyMedium)
+            Text("${event.venue.name}, ${event.venue.city}", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+internal val previewEvent = Event(
+    id = 12,
+    title = "Noche de Rock Nacional",
+    description = "Concierto con bandas invitadas.",
+    category = EventCategory.CONCERT,
+    startsAt = Instant.parse("2026-12-05T02:00:00Z"),
+    status = EventStatus.PUBLISHED,
+    posterUrl = null,
+    venue = Venue(3, "Auditorio Telmex", "Av. Obreros de Cananea 1500", "Zapopan"),
+)
+
+@Preview(showBackground = true)
+@Composable
+private fun EventsContentPreview() {
+    TicketHubTheme {
+        EventsContent(
+            EventsUiState(list = LoadState.Content(EventList(listOf(previewEvent), page = 1, totalPages = 2))),
+            {}, {}, {}, {}, {},
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun EventsEmptyPreview() {
+    TicketHubTheme { EventsContent(EventsUiState(list = LoadState.Empty), {}, {}, {}, {}, {}) }
+}

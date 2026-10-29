@@ -26,4 +26,16 @@
     <string name="error_network">No se pudo conectar con el servidor. Revise su conexión.</string>
     <string name="error_role_not_supported">Esta app es para compradores y personal de evento. Use la aplicación de escritorio.</string>
     <string name="account_created_login_failed">Su cuenta se creó, pero no se pudo iniciar sesión. Regrese e inicie sesión.</string>
+    <string name="home_events">Ver eventos</string>
+    <string name="events_title">Eventos</string>
+    <string name="events_search">Buscar eventos</string>
+    <string name="events_search_action">Buscar</string>
+    <string name="events_empty">No se encontraron eventos.</string>
+    <string name="events_load_more">Cargar más</string>
+    <string name="action_retry">Reintentar</string>
+    <string name="action_back">Regresar</string>
+    <string name="event_poster_placeholder">Sin imagen</string>
+    <string name="error_event_not_found">No encontramos este evento.</string>
+    <string name="error_event_unavailable">Este evento ya no está disponible.</string>
+    <string name="error_service_unavailable">El servicio no está disponible por ahora. Intente de nuevo en unos momentos.</string>
 </resources>

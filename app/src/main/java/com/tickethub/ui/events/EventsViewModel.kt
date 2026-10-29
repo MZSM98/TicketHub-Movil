@@ -1,0 +1,78 @@
+package com.tickethub.ui.events
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.tickethub.domain.model.ApiException
+import com.tickethub.domain.model.Event
+import com.tickethub.domain.model.EventFilter
+import com.tickethub.domain.repository.EventRepository
+import java.io.IOException
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+/** Loaded pages of `GET /events`, joined. */
+data class EventList(val events: List<Event>, val page: Int, val totalPages: Int, val loadingMore: Boolean = false) {
+    val hasMore: Boolean get() = page < totalPages
+}
+
+data class EventsUiState(val query: String = "", val list: LoadState<EventList> = LoadState.Loading)
+
+/** Published future events (the API filters them), with the text search `q` and page-by-page loading. */
+class EventsViewModel(
+    private val events: EventRepository,
+    private val context: CoroutineContext = Dispatchers.Main.immediate,
+) : ViewModel() {
+    var state by mutableStateOf(EventsUiState())
+        private set
+
+    init {
+        load()
+    }
+
+    fun onQueryChange(value: String) {
+        state = state.copy(query = value)
+    }
+
+    fun onSearch() = load()
+
+    fun onRetry() = load()
+
+    fun onLoadMore() {
+        val current = (state.list as? LoadState.Content)?.value ?: return
+        if (!current.hasMore || current.loadingMore) return
+        state = state.copy(list = LoadState.Content(current.copy(loadingMore = true)))
+        viewModelScope.launch(context) {
+            val next = try {
+                val page = events.listEvents(filter(current.page + 1))
+                current.copy(events = current.events + page.items, page = page.page, totalPages = page.totalPages)
+            } catch (e: ApiException) {
+                current // keep what is shown; the user can try again
+            } catch (e: IOException) {
+                current
+            }
+            state = state.copy(list = LoadState.Content(next))
+        }
+    }
+
+    private fun load() {
+        state = state.copy(list = LoadState.Loading)
+        viewModelScope.launch(context) {
+            val list = try {
+                val page = events.listEvents(filter(1))
+                if (page.items.isEmpty()) LoadState.Empty
+                else LoadState.Content(EventList(page.items, page.page, page.totalPages))
+            } catch (e: ApiException) {
+                e.toLoadError()
+            } catch (e: IOException) {
+                e.toLoadError()
+            }
+            state = state.copy(list = list)
+        }
+    }
+
+    private fun filter(page: Int) = EventFilter(q = state.query.trim().ifEmpty { null }, page = page)
+}
