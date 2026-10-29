@@ -1,22 +1,102 @@
 package com.tickethub.data.repository
 
+import com.tickethub.data.remote.RefreshResult
+import com.tickethub.data.remote.TokenHolder
+import com.tickethub.data.remote.TokenRefresher
+import com.tickethub.data.remote.Tokens
 import com.tickethub.data.remote.api.CatalogService
+import com.tickethub.data.remote.api.IdentityService
 import com.tickethub.data.remote.api.InventoryService
 import com.tickethub.data.remote.api.PurchaseService
 import com.tickethub.data.remote.api.TicketService
 import com.tickethub.data.remote.apiCall
+import com.tickethub.data.remote.toApiException
+import com.tickethub.data.remote.dto.ChangePasswordRequestDto
 import com.tickethub.data.remote.dto.CreateReservationRequestDto
+import com.tickethub.data.remote.dto.LoginRequestDto
 import com.tickethub.data.remote.dto.ProcessPurchaseRequestDto
+import com.tickethub.data.remote.dto.RefreshTokenRequestDto
+import com.tickethub.data.remote.dto.RegisterBuyerRequestDto
 import com.tickethub.data.remote.dto.ValidateTicketRequestDto
 import com.tickethub.data.toDomain
 import com.tickethub.data.toDto
+import com.tickethub.domain.model.ApiException
 import com.tickethub.domain.model.EventFilter
 import com.tickethub.domain.model.ReservationRequestItem
 import com.tickethub.domain.model.TicketStatus
+import com.tickethub.domain.model.User
+import com.tickethub.domain.model.requireValidPassword
+import com.tickethub.domain.repository.AuthRepository
 import com.tickethub.domain.repository.EventRepository
 import com.tickethub.domain.repository.PurchaseRepository
 import com.tickethub.domain.repository.ReservationRepository
 import com.tickethub.domain.repository.TicketRepository
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+class RemoteAuthRepository(
+    private val api: IdentityService,
+    private val tokens: TokenHolder,
+    private val refresher: TokenRefresher,
+) : AuthRepository {
+    override suspend fun register(name: String, email: String, password: String): User {
+        requireValidPassword(password, field = "password")
+        return apiCall { api.register(RegisterBuyerRequestDto(name, email, password)) }.toDomain()
+    }
+
+    override suspend fun login(email: String, password: String) = apiCall {
+        val response = api.login(LoginRequestDto(email, password))
+        tokens.set(Tokens(response.accessToken, response.refreshToken))
+        response.user.toDomain()
+    }
+
+    override suspend fun refresh() = refreshSession(stale = null)
+
+    private suspend fun refreshSession(stale: Tokens?) {
+        val result = apiCall { withContext(Dispatchers.IO) { refresher.refresh(stale) } }
+        when (result) {
+            is RefreshResult.Refreshed -> Unit
+            is RefreshResult.Rejected -> throw result.response.toApiException()
+            RefreshResult.NoSession -> throw noSession()
+        }
+    }
+
+    override suspend fun logout() {
+        val refreshToken = tokens.tokens?.refreshToken
+        try {
+            // Idempotent on the server. A network or API error must not keep the user logged in.
+            if (refreshToken != null) apiCall { api.logout(RefreshTokenRequestDto(refreshToken)) }
+        } catch (_: IOException) {
+        } catch (_: ApiException) {
+        } finally {
+            tokens.clear()
+        }
+    }
+
+    override suspend fun me() = apiCall { api.me() }.toDomain()
+
+    /**
+     * The body carries this device's refresh token so the API keeps this session (me.js keeps that
+     * token and revokes every other one). The interceptor does not retry this route: a refresh would
+     * rotate that token and a retried body would carry the revoked one.
+     */
+    override suspend fun changePassword(currentPassword: String, newPassword: String) {
+        requireValidPassword(newPassword, field = "newPassword")
+        val sent = tokens.tokens ?: throw noSession()
+        changePasswordError(currentPassword, newPassword, sent.refreshToken)?.let { throw it }
+    }
+
+    /** Sends PUT /users/me/password; null on 204, else the API error. */
+    private suspend fun changePasswordError(currentPassword: String, newPassword: String, refreshToken: String) =
+        apiCall {
+            val response = api.changePassword(ChangePasswordRequestDto(currentPassword, newPassword, refreshToken))
+            if (response.isSuccessful) null else response.toApiException()
+        }
+
+    private fun noSession() =
+        ApiException(null, "UNAUTHORIZED", "Sesión no válida o expirada, inicie sesión de nuevo")
+}
 
 class RemoteEventRepository(
     private val catalog: CatalogService,

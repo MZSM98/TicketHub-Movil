@@ -1,5 +1,6 @@
 package com.tickethub.data.remote
 
+import com.tickethub.data.remote.api.IdentityService
 import com.tickethub.data.remote.dto.ErrorDto
 import com.tickethub.domain.model.ApiException
 import kotlin.coroutines.cancellation.CancellationException
@@ -13,15 +14,24 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
 import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
-/** Builds the Retrofit services for one base URL. */
-class ApiClient(baseUrl: String) {
+/** Builds the Retrofit services for one base URL, sharing one [TokenHolder]. */
+class ApiClient(baseUrl: String, val tokens: TokenHolder) {
+    val refresher = TokenRefresher(tokens) { create<IdentityService>() }
+
+    private val okHttp = OkHttpClient.Builder()
+        .addInterceptor(AuthInterceptor(baseUrl.toHttpUrl(), tokens, refresher))
+        .build()
+
     private val retrofit = Retrofit.Builder()
         .baseUrl(baseUrl)
+        .client(okHttp)
         .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
         .build()
 

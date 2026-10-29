@@ -49,12 +49,19 @@ interface IdentityService {
     @POST("auth/logout")
     suspend fun logout(@Body body: RefreshTokenRequestDto): Response<Unit>
 
+    /** Same route as [logout], blocking: TokenRefresher revokes an unused rotated token with it. */
+    @POST("auth/logout")
+    fun revoke(@Body body: RefreshTokenRequestDto): Call<Unit>
+
     @RequiresAuth
     @GET("users/me")
     suspend fun me(): UserDto
 
-    /** 204 No Content. */
-    @RequiresAuth
+    /**
+     * 204 No Content. No automatic refresh on 401: the body carries this device's refresh token, which
+     * a refresh would rotate, so RemoteAuthRepository.changePassword refreshes and rebuilds the body itself.
+     */
+    @RequiresAuth(refreshOn401 = false)
     @PUT("users/me/password")
     suspend fun changePassword(@Body body: ChangePasswordRequestDto): Response<Unit>
 }
