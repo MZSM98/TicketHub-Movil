@@ -4,6 +4,12 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+// API base URL per build type. Override with -Ptickethub.debugBaseUrl=... / -Ptickethub.releaseBaseUrl=...
+// or in ~/.gradle/gradle.properties. Debug: Prism mock on the host machine, seen from the emulator.
+// Release: placeholder until the API Gateway has a real HTTPS URL.
+val debugBaseUrl = providers.gradleProperty("tickethub.debugBaseUrl").getOrElse("http://10.0.2.2:4010/api/v1/")
+val releaseBaseUrl = providers.gradleProperty("tickethub.releaseBaseUrl").getOrElse("https://tickethub.invalid/api/v1/")
+
 android {
     namespace = "com.tickethub"
     compileSdk {
@@ -21,7 +27,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("String", "BASE_URL", "\"$debugBaseUrl\"")
+        }
         release {
+            buildConfigField("String", "BASE_URL", "\"$releaseBaseUrl\"")
             optimization {
                 enable = false
             }
@@ -37,6 +47,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
