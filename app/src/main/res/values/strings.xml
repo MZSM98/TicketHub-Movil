@@ -1,3 +1,19 @@
 <resources>
     <string name="app_name">TicketHub</string>
+
+    <string name="login_title">Iniciar sesión</string>
+    <string name="login_submit">Entrar</string>
+
+    <string name="field_email">Correo electrónico</string>
+    <string name="field_password">Contraseña</string>
+    <string name="password_show">Mostrar</string>
+    <string name="password_hide">Ocultar</string>
+
+    <string name="error_required">Campo obligatorio</string>
+    <string name="error_email_invalid">Correo no válido</string>
+    <string name="error_invalid_credentials">Credenciales inválidas</string>
+    <string name="error_account_suspended">Su cuenta está suspendida, contacte al administrador</string>
+    <string name="error_email_taken">El correo ya está registrado</string>
+    <string name="error_network">No se pudo conectar con el servidor. Revisa tu conexión.</string>
+    <string name="error_role_not_supported">Esta app es para compradores y personal de evento. Usa la aplicación de escritorio.</string>
 </resources>

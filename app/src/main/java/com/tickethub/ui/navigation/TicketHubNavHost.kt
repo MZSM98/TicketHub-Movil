@@ -1,9 +1,13 @@
 package com.tickethub.ui.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.tickethub.TicketHubApplication
+import com.tickethub.ui.auth.LoginScreen
 import com.tickethub.ui.home.HomeScreen
 import kotlinx.serialization.Serializable
 
@@ -11,10 +15,20 @@ import kotlinx.serialization.Serializable
 @Serializable
 object HomeRoute
 
+@Serializable
+object LoginRoute
+
 @Composable
 fun TicketHubNavHost() {
     val navController = rememberNavController()
-    NavHost(navController = navController, startDestination = HomeRoute) {
+    val app = LocalContext.current.applicationContext as TicketHubApplication
+    // A session saved by an earlier login skips the login screen.
+    val start: Any = remember { if (app.container.authRepository.hasSession()) HomeRoute else LoginRoute }
+    val goHome: () -> Unit = {
+        navController.navigate(HomeRoute) { popUpTo(LoginRoute) { inclusive = true } }
+    }
+    NavHost(navController = navController, startDestination = start) {
+        composable<LoginRoute> { LoginScreen(onLoggedIn = goHome) }
         composable<HomeRoute> { HomeScreen() }
     }
 }
