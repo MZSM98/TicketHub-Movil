@@ -15,6 +15,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Stand-in for the Keystore cipher: reversible, not readable as text, and rejects foreign data. */
@@ -138,4 +139,18 @@ class SessionPersistenceTest {
         }
     }
 
+    @Test
+    fun `login saves the session and hasSession reports it`() = runBlocking {
+        val memory = MemoryStore()
+        TestServer(memory).use { t ->
+            t.server.enqueue(json(200, loginJson("access-1", "refresh-1")))
+            val auth = RemoteAuthRepository(t.client.create(), t.tokens, t.client.refresher)
+            assertFalse(auth.hasSession())
+
+            auth.login("ana.lopez@example.com", "S3gura!2026")
+
+            assertEquals(Tokens("access-1", "refresh-1"), memory.saved)
+            assertTrue(auth.hasSession())
+        }
+    }
 }

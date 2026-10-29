@@ -21,8 +21,11 @@ interface AuthRepository {
     /** Checks the password limits before sending (VALIDATION_ERROR). */
     suspend fun register(name: String, email: String, password: String): User
 
-    /** Starts a session (tokens kept in memory) and returns the logged-in user. */
+    /** Starts a session (saved on the device) and returns the logged-in user. */
     suspend fun login(email: String, password: String): User
+
+    /** True if a session from a previous login is still saved. Its access token may have expired. */
+    fun hasSession(): Boolean
 
     /** Rotates the token pair now. Calls that get a 401 already do this by themselves. */
     suspend fun refresh()

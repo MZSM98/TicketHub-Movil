@@ -52,6 +52,8 @@ class RemoteAuthRepository(
         return response.user.toDomain()
     }
 
+    override fun hasSession() = tokens.tokens != null
+
     override suspend fun refresh() = refreshSession(stale = null)
 
     private suspend fun refreshSession(stale: Tokens?) {
