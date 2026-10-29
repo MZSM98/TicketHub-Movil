@@ -18,7 +18,7 @@ class EventDetailViewModelTest {
 
     @Test
     fun `loads the event with its availability`() {
-        assertEquals(LoadState.Content(EventDetail(previewEvent, EventAvailability(12, false, emptyList()))), viewModel().state)
+        assertEquals(LoadState.Content(EventDetail(previewEvent, LoadState.Content(EventAvailability(12, false, emptyList())))), viewModel().state)
     }
 
     @Test
@@ -33,16 +33,19 @@ class EventDetailViewModelTest {
         assertEquals(error(R.string.error_event_unavailable, false), viewModel().state)
         repo.event = { previewEvent }
         repo.availability = { throw ApiException(410, "EVENT_NOT_AVAILABLE", "x") }
-        assertEquals(error(R.string.error_event_unavailable, false), viewModel().state)
+        assertEquals(LoadState.Content(EventDetail(previewEvent, error(R.string.error_event_unavailable, false))), viewModel().state)
     }
 
     @Test
-    fun `503 on availability retries until it loads`() {
+    fun `503 on availability keeps the event and retries only the zones`() {
         repo.availability = { throw ApiException(503, "SERVICE_UNAVAILABLE", "x") }
         val vm = viewModel()
-        assertEquals(error(R.string.error_service_unavailable, true), vm.state)
+        assertEquals(LoadState.Content(EventDetail(previewEvent, error(R.string.error_service_unavailable, true))), vm.state)
+        var eventCalls = 0
+        repo.event = { eventCalls++; previewEvent }
         repo.availability = { EventAvailability(it, false, emptyList()) }
-        vm.onRetry()
-        assertEquals(true, vm.state is LoadState.Content)
+        vm.onRetryAvailability()
+        assertEquals(LoadState.Content(EventDetail(previewEvent, LoadState.Content(EventAvailability(12, false, emptyList())))), vm.state)
+        assertEquals(0, eventCalls)
     }
 }

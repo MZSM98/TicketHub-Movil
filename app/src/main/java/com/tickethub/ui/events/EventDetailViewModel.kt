@@ -12,9 +12,11 @@ import com.tickethub.domain.repository.EventRepository
 import java.io.IOException
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-data class EventDetail(val event: Event, val availability: EventAvailability)
+/** The event always shows once loaded; its zones load (and can fail and retry) on their own (RNF-03). */
+data class EventDetail(val event: Event, val availability: LoadState<EventAvailability>)
 
 /** `GET /events/{id}` plus `GET /events/{id}/availability` (zones with price and seats left). */
 class EventDetailViewModel(
@@ -25,22 +27,47 @@ class EventDetailViewModel(
     var state by mutableStateOf<LoadState<EventDetail>>(LoadState.Loading)
         private set
 
+    private var job: Job? = null
+
     init {
         load()
     }
 
     fun onRetry() = load()
 
+    /** Reloads only the zones; the event stays on screen. */
+    fun onRetryAvailability() {
+        val detail = (state as? LoadState.Content)?.value ?: return
+        state = LoadState.Content(detail.copy(availability = LoadState.Loading))
+        job = viewModelScope.launch(context) { loadAvailability(detail.event) }
+    }
+
     private fun load() {
+        job?.cancel()
         state = LoadState.Loading
-        viewModelScope.launch(context) {
-            state = try {
-                LoadState.Content(EventDetail(events.getEvent(eventId), events.getAvailability(eventId)))
+        job = viewModelScope.launch(context) {
+            val event = try {
+                events.getEvent(eventId)
             } catch (e: ApiException) {
-                e.toLoadError()
+                state = e.toLoadError()
+                return@launch
             } catch (e: IOException) {
-                e.toLoadError()
+                state = e.toLoadError()
+                return@launch
             }
+            state = LoadState.Content(EventDetail(event, LoadState.Loading))
+            loadAvailability(event)
         }
+    }
+
+    private suspend fun loadAvailability(event: Event) {
+        val availability = try {
+            LoadState.Content(events.getAvailability(eventId))
+        } catch (e: ApiException) {
+            e.toLoadError()
+        } catch (e: IOException) {
+            e.toLoadError()
+        }
+        state = LoadState.Content(EventDetail(event, availability))
     }
 }

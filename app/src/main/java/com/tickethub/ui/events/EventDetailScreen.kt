@@ -10,9 +10,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -26,6 +28,8 @@ import com.tickethub.domain.model.Currency
 import com.tickethub.domain.model.EventAvailability
 import com.tickethub.domain.model.ZoneAvailability
 import com.tickethub.domain.model.ZoneType
+import com.tickethub.ui.auth.UiText
+import com.tickethub.ui.auth.asString
 import com.tickethub.ui.theme.TicketHubTheme
 import java.math.BigDecimal
 
@@ -33,25 +37,30 @@ import java.math.BigDecimal
 fun EventDetailScreen(eventId: Long, onBack: () -> Unit) {
     val app = LocalContext.current.applicationContext as TicketHubApplication
     val viewModel = viewModel { EventDetailViewModel(eventId, app.container.eventRepository) }
-    EventDetailContent(viewModel.state, onRetry = viewModel::onRetry, onBack = onBack)
+    EventDetailContent(viewModel.state, onRetry = viewModel::onRetry, onRetryZones = viewModel::onRetryAvailability, onBack = onBack)
 }
 
 @Composable
-private fun EventDetailContent(state: LoadState<EventDetail>, onRetry: () -> Unit, onBack: () -> Unit) {
+private fun EventDetailContent(
+    state: LoadState<EventDetail>,
+    onRetry: () -> Unit,
+    onRetryZones: () -> Unit,
+    onBack: () -> Unit,
+) {
     Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
         Column(Modifier.fillMaxSize().padding(innerPadding)) {
             when (state) {
                 LoadState.Loading -> CenteredLoading()
                 LoadState.Empty -> Unit // a detail is never empty
                 is LoadState.Error -> ErrorMessage(state, onRetry, onBack)
-                is LoadState.Content -> Detail(state.value)
+                is LoadState.Content -> Detail(state.value, onRetryZones)
             }
         }
     }
 }
 
 @Composable
-private fun Detail(detail: EventDetail) {
+private fun Detail(detail: EventDetail, onRetryZones: () -> Unit) {
     val event = detail.event
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         PosterPlaceholder(height = 180.dp)
@@ -61,8 +70,18 @@ private fun Detail(detail: EventDetail) {
             Text("${event.venue.name}, ${event.venue.address}, ${event.venue.city}", style = MaterialTheme.typography.bodyMedium)
             Text(event.description, style = MaterialTheme.typography.bodyMedium)
             Text(stringResource(R.string.event_zones), style = MaterialTheme.typography.titleMedium)
-            if (detail.availability.soldOut) Text(stringResource(R.string.event_sold_out), color = MaterialTheme.colorScheme.error)
-            detail.availability.zones.forEach { ZoneRow(it) }
+            when (val zones = detail.availability) {
+                LoadState.Loading -> CircularProgressIndicator()
+                LoadState.Empty -> Unit
+                is LoadState.Error -> {
+                    Text(zones.text.asString(), color = MaterialTheme.colorScheme.error)
+                    if (zones.canRetry) TextButton(onClick = onRetryZones) { Text(stringResource(R.string.action_retry)) }
+                }
+                is LoadState.Content -> {
+                    if (zones.value.soldOut) Text(stringResource(R.string.event_sold_out), color = MaterialTheme.colorScheme.error)
+                    zones.value.zones.forEach { ZoneRow(it) }
+                }
+            }
             // Buying (reservation + payment) is a later delivery.
             Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.event_buy_soon)) }
         }
@@ -100,7 +119,7 @@ private fun EventDetailPreview() {
         ZoneAvailability(32, "General", ZoneType.GENERAL, BigDecimal("900.00"), Currency.MXN, 2000, 0, true),
     )
     TicketHubTheme {
-        EventDetailContent(LoadState.Content(EventDetail(previewEvent, EventAvailability(12, false, zones))), {}, {})
+        EventDetailContent(LoadState.Content(EventDetail(previewEvent, LoadState.Content(EventAvailability(12, false, zones)))), {}, {}, {})
     }
 }
 
@@ -108,6 +127,15 @@ private fun EventDetailPreview() {
 @Composable
 private fun EventDetailCancelledPreview() {
     TicketHubTheme {
-        EventDetailContent(LoadState.Error(com.tickethub.ui.auth.UiText.Res(R.string.error_event_unavailable), false), {}, {})
+        EventDetailContent(LoadState.Error(UiText.Res(R.string.error_event_unavailable), false), {}, {}, {})
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun EventDetailZonesErrorPreview() {
+    TicketHubTheme {
+        val zonesError = LoadState.Error(UiText.Res(R.string.error_service_unavailable), canRetry = true)
+        EventDetailContent(LoadState.Content(EventDetail(previewEvent, zonesError)), {}, {}, {})
     }
 }
