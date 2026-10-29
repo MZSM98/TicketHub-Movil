@@ -7,9 +7,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import com.tickethub.TicketHubApplication
 import com.tickethub.ui.auth.LoginScreen
 import com.tickethub.ui.auth.RegisterScreen
+import com.tickethub.ui.events.EventDetailScreen
 import com.tickethub.ui.events.EventsScreen
 import com.tickethub.ui.home.HomeScreen
 import kotlinx.serialization.Serializable
@@ -26,6 +28,9 @@ object RegisterRoute
 
 @Serializable
 object EventsRoute
+
+@Serializable
+data class EventDetailRoute(val eventId: Long)
 
 @Composable
 fun TicketHubNavHost() {
@@ -46,6 +51,8 @@ fun TicketHubNavHost() {
         composable<LoginRoute> { LoginScreen(onLoggedIn = goHome, onRegister = { navController.navigate(RegisterRoute) }) }
         composable<RegisterRoute> { RegisterScreen(onLoggedIn = goHome, onBackToLogin = { navController.popBackStack() }) }
         composable<HomeRoute> { HomeScreen(onEvents = { navController.navigate(EventsRoute) }) }
-        composable<EventsRoute> { EventsScreen(onEvent = { }) }
+        composable<EventsRoute> { EventsScreen(onEvent = { navController.navigate(EventDetailRoute(it)) }) }
+        composable<EventDetailRoute> { entry ->
+            EventDetailScreen(entry.toRoute<EventDetailRoute>().eventId, onBack = { navController.popBackStack() }) }
     }
 }

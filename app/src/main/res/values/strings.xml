@@ -38,4 +38,11 @@
     <string name="error_event_not_found">No encontramos este evento.</string>
     <string name="error_event_unavailable">Este evento ya no está disponible.</string>
     <string name="error_service_unavailable">El servicio no está disponible por ahora. Intente de nuevo en unos momentos.</string>
+    <string name="event_zones">Zonas y disponibilidad</string>
+    <string name="event_sold_out">Boletos agotados</string>
+    <string name="event_buy_soon">Comprar (próximamente)</string>
+    <string name="zone_numbered">Asientos numerados</string>
+    <string name="zone_general">Admisión general</string>
+    <string name="zone_sold_out">Agotado</string>
+    <string name="zone_available">Disponibles: %1$d de %2$d</string>
 </resources>
