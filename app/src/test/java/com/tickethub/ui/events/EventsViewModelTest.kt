@@ -5,6 +5,7 @@ import com.tickethub.domain.model.ApiException
 import com.tickethub.ui.auth.UiText
 import com.tickethub.ui.events.FakeEventRepository.Companion.page
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -62,5 +63,23 @@ class EventsViewModelTest {
     fun `no network shows the network error with retry`() {
         repo.list = { throw IOException() }
         assertEquals(LoadState.Error(UiText.Res(R.string.error_network), canRetry = true), viewModel().state.list)
+    }
+
+    @Test
+    fun `a search while more pages load wins and the old page is dropped`() {
+        val gate = CompletableDeferred<Unit>()
+        repo.list = { f ->
+            when {
+                f.q == "jazz" -> page(listOf(second))
+                f.page == 2 -> { gate.await(); page(listOf(previewEvent.copy(id = 99)), 2, 2) }
+                else -> page(listOf(previewEvent), 1, 2)
+            }
+        }
+        val vm = viewModel()
+        vm.onLoadMore()
+        vm.onQueryChange("jazz")
+        vm.onSearch()
+        gate.complete(Unit)
+        assertEquals(listOf(second), (vm.state.list as LoadState.Content).value.events)
     }
 }

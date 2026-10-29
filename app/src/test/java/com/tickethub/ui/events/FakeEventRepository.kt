@@ -10,7 +10,7 @@ import com.tickethub.domain.repository.EventRepository
 /** Answers from the lambdas below; each call is recorded. */
 class FakeEventRepository : EventRepository {
     val filters = mutableListOf<EventFilter>()
-    var list: (EventFilter) -> Page<Event> = { page(emptyList()) }
+    var list: suspend (EventFilter) -> Page<Event> = { page(emptyList()) }
     var event: (Long) -> Event = { error("not set") }
     var availability: (Long) -> EventAvailability = { error("not set") }
 

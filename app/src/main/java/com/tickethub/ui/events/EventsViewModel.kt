@@ -12,6 +12,7 @@ import com.tickethub.domain.repository.EventRepository
 import java.io.IOException
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** Loaded pages of `GET /events`, joined. */
@@ -29,6 +30,9 @@ class EventsViewModel(
     var state by mutableStateOf(EventsUiState())
         private set
 
+    /** The running list request; a new search cancels it so an older answer cannot overwrite it. */
+    private var job: Job? = null
+
     init {
         load()
     }
@@ -45,7 +49,7 @@ class EventsViewModel(
         val current = (state.list as? LoadState.Content)?.value ?: return
         if (!current.hasMore || current.loadingMore) return
         state = state.copy(list = LoadState.Content(current.copy(loadingMore = true)))
-        viewModelScope.launch(context) {
+        job = viewModelScope.launch(context) {
             val next = try {
                 val page = events.listEvents(filter(current.page + 1))
                 current.copy(events = current.events + page.items, page = page.page, totalPages = page.totalPages)
@@ -59,8 +63,9 @@ class EventsViewModel(
     }
 
     private fun load() {
+        job?.cancel()
         state = state.copy(list = LoadState.Loading)
-        viewModelScope.launch(context) {
+        job = viewModelScope.launch(context) {
             val list = try {
                 val page = events.listEvents(filter(1))
                 if (page.items.isEmpty()) LoadState.Empty
