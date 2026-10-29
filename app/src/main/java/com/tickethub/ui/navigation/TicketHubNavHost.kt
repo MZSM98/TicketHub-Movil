@@ -15,6 +15,7 @@ import com.tickethub.ui.auth.RegisterScreen
 import com.tickethub.ui.events.EventDetailScreen
 import com.tickethub.ui.events.EventsScreen
 import com.tickethub.ui.home.HomeScreen
+import com.tickethub.ui.purchase.SelectTicketsScreen
 import kotlinx.serialization.Serializable
 
 /** Type-safe routes. Add one object or data class per screen. */
@@ -32,6 +33,9 @@ object EventsRoute
 
 @Serializable
 data class EventDetailRoute(val eventId: Long)
+
+@Serializable
+data class SelectTicketsRoute(val eventId: Long)
 
 @Composable
 fun TicketHubNavHost() {
@@ -58,6 +62,13 @@ fun TicketHubNavHost() {
         composable<HomeRoute> { HomeScreen(onEvents = { navController.navigate(EventsRoute) }) }
         composable<EventsRoute> { EventsScreen(onEvent = { navController.navigate(EventDetailRoute(it)) }) }
         composable<EventDetailRoute> { entry ->
-            EventDetailScreen(entry.toRoute<EventDetailRoute>().eventId, onBack = { navController.popBackStack() }) }
+            EventDetailScreen(
+                entry.toRoute<EventDetailRoute>().eventId,
+                onBuy = { navController.navigate(SelectTicketsRoute(it)) },
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable<SelectTicketsRoute> { entry ->
+            SelectTicketsScreen(entry.toRoute<SelectTicketsRoute>().eventId, onReserved = { }, onBack = { navController.popBackStack() }) }
     }
 }

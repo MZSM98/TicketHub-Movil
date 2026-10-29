@@ -11,13 +11,14 @@ import com.tickethub.domain.repository.EventRepository
 class FakeEventRepository : EventRepository {
     val filters = mutableListOf<EventFilter>()
     var list: suspend (EventFilter) -> Page<Event> = { page(emptyList()) }
-    var event: (Long) -> Event = { error("not set") }
-    var availability: (Long) -> EventAvailability = { error("not set") }
+    var event: suspend (Long) -> Event = { error("not set") }
+    var availability: suspend (Long) -> EventAvailability = { error("not set") }
 
     override suspend fun listEvents(filter: EventFilter): Page<Event> = list(filter.also { filters += it })
     override suspend fun getEvent(eventId: Long) = event(eventId)
     override suspend fun getAvailability(eventId: Long) = availability(eventId)
-    override suspend fun getSeatMap(zoneId: Long): SeatMap = error("not used")
+    var seatMap: suspend (Long) -> SeatMap = { error("not set") }
+    override suspend fun getSeatMap(zoneId: Long): SeatMap = seatMap(zoneId)
     override suspend fun staffEvents(): List<Event> = error("not used")
 
     companion object {
