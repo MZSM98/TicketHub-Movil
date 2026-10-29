@@ -16,6 +16,8 @@ import kotlinx.coroutines.withContext
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.RecordedRequest
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -26,7 +28,9 @@ import org.junit.Test
 class SessionRaceTest {
     private val t = TestServer()
     private val tickets = RemoteTicketRepository(t.client.create())
-    private val auth = RemoteAuthRepository(t.client.create(), t.tokens, t.client.refresher)
+    /** Runs the logout revocation; [revokedTokens] waits for it, since logout no longer does. */
+    private val appJob = SupervisorJob()
+    private val auth = RemoteAuthRepository(t.client.create(), t.tokens, t.client.refresher, CoroutineScope(appJob + Dispatchers.IO))
     private val requests = CopyOnWriteArrayList<RecordedRequest>()
     private val refreshArrived = CountDownLatch(1)
     private val releaseRefresh = CountDownLatch(1)
@@ -81,8 +85,9 @@ class SessionRaceTest {
 
         assertEquals("UNAUTHORIZED", e.code)
         assertNull(t.tokens.tokens)
-        // The user's own logout, then the revocation of the pair the refresh rotated meanwhile.
-        assertEquals(listOf("refresh-1", "refresh-2"), revokedTokens())
+        // The user's own logout and the revocation of the pair the refresh rotated meanwhile. The
+        // logout revocation runs in the app scope, so the two may reach the server in either order.
+        assertEquals(listOf("refresh-1", "refresh-2"), revokedTokens().sorted())
     }
 
     @Test
@@ -173,6 +178,11 @@ class SessionRaceTest {
         assertEquals(Tokens("access-new", "refresh-new"), t.tokens.tokens)
     }
 
-    private fun revokedTokens() = requests.filter { it.url.encodedPath == "/api/v1/auth/logout" }
+    private fun revokedTokens(): List<String> {
+        runBlocking { appJob.children.toList().forEach { it.join() } }
+        return revokedRequests()
+    }
+
+    private fun revokedRequests() = requests.filter { it.url.encodedPath == "/api/v1/auth/logout" }
         .map { ApiClient.json.decodeFromString<RefreshTokenRequestDto>(it.body!!.utf8()).refreshToken }
 }

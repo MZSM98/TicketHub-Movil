@@ -34,13 +34,18 @@ import com.tickethub.domain.repository.PurchaseRepository
 import com.tickethub.domain.repository.ReservationRepository
 import com.tickethub.domain.repository.TicketRepository
 import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class RemoteAuthRepository(
     private val api: IdentityService,
     private val tokens: TokenHolder,
     private val refresher: TokenRefresher,
+    /** Outlives screens: the logout revocation must finish even if the caller's scope is cancelled. */
+    private val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : AuthRepository {
     override suspend fun register(name: String, email: String, password: String): User {
         requireValidPassword(password, field = "password")
@@ -78,7 +83,7 @@ class RemoteAuthRepository(
         val refreshToken = tokens.tokens?.refreshToken ?: return
         // Local first: if the app dies during the request, the user is still logged out.
         tokens.clear()
-        revokeQuietly(refreshToken)
+        appScope.launch { revokeQuietly(refreshToken) }
     }
 
     /** POST /auth/logout; idempotent on the server, and a network or API error is ignored. */

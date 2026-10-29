@@ -3,9 +3,10 @@ package com.tickethub.data
 import com.tickethub.data.remote.Tokens
 import com.tickethub.data.repository.RemoteAuthRepository
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
@@ -54,25 +55,24 @@ class LogoutTest {
     }
 
     @Test
-    fun `cancelled logout still clears the session and stays cancelled`() = runBlocking {
+    fun `revocation finishes even when the caller's scope is cancelled`() = runBlocking {
         t.tokens.set(Tokens("access-1", "refresh-1"))
-        t.server.enqueue(MockResponse.Builder().code(204).headersDelay(5, TimeUnit.SECONDS).build())
-        var thrown: Throwable? = null
+        t.server.enqueue(MockResponse.Builder().code(204).headersDelay(300, TimeUnit.MILLISECONDS).build())
 
-        val job = launch(Dispatchers.IO) {
-            try {
-                auth.logout()
-            } catch (e: Throwable) {
-                thrown = e
-                throw e
-            }
+        val app = SupervisorJob()
+        val auth = RemoteAuthRepository(t.client.create(), t.tokens, t.client.refresher, CoroutineScope(app + Dispatchers.IO))
+        val screen = launch(Dispatchers.Unconfined) {
+            auth.logout()
+            awaitCancellation()
         }
-        delay(300)
-        job.cancel()
-        job.join()
+        screen.cancel() // the screen goes away right after tapping "Cerrar sesión"
 
-        assertTrue(job.isCancelled)
-        assertTrue(thrown is CancellationException)
         assertNull(t.tokens.tokens)
+        val revocation = app.children.single() // runs in the app scope, not the screen's
+        revocation.join()
+        assertTrue(revocation.isCompleted && !revocation.isCancelled)
+        val request = t.server.takeRequest(5, TimeUnit.SECONDS)
+        assertEquals("/api/v1/auth/logout", request?.url?.encodedPath)
+        assertTrue(screen.isCancelled)
     }
 }

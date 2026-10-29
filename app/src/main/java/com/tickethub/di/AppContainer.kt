@@ -13,6 +13,9 @@ import com.tickethub.domain.repository.EventRepository
 import com.tickethub.domain.repository.PurchaseRepository
 import com.tickethub.domain.repository.ReservationRepository
 import com.tickethub.domain.repository.TicketRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /**
  * Manual dependency wiring, created once by TicketHubApplication. Screens only see the
@@ -21,7 +24,10 @@ import com.tickethub.domain.repository.TicketRepository
 class AppContainer(baseUrl: String, sessionStore: SessionStore? = null) {
     private val client = ApiClient(baseUrl, TokenHolder(sessionStore))
 
-    val authRepository: AuthRepository by lazy { RemoteAuthRepository(client.create(), client.tokens, client.refresher) }
+    /** Work that must outlive any screen (the logout revocation). Lives as long as the app process. */
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    val authRepository: AuthRepository by lazy { RemoteAuthRepository(client.create(), client.tokens, client.refresher, appScope) }
     val eventRepository: EventRepository by lazy { RemoteEventRepository(client.create(), client.create()) }
     val reservationRepository: ReservationRepository by lazy { RemoteReservationRepository(client.create()) }
     val purchaseRepository: PurchaseRepository by lazy { RemotePurchaseRepository(client.create()) }
