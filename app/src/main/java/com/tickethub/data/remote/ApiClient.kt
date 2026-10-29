@@ -27,6 +27,7 @@ class ApiClient(baseUrl: String, val tokens: TokenHolder) {
 
     private val okHttp = OkHttpClient.Builder()
         .addInterceptor(AuthInterceptor(baseUrl.toHttpUrl(), tokens, refresher))
+        .apply { debugInterceptors().forEach(::addInterceptor) }
         .build()
 
     private val retrofit = Retrofit.Builder()
