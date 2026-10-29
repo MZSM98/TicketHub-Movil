@@ -3,16 +3,22 @@ package com.tickethub.ui.events
 import com.tickethub.domain.model.Currency
 import java.math.BigDecimal
 import java.time.Instant
-import java.time.ZoneId
+import java.util.TimeZone
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FormatTest {
     @Test
-    fun `UTC start is shown in local time`() {
+    fun `UTC start is shown in Mexico City time on any phone`() {
         // 02:00 UTC on Dec 5 is 20:00 on Dec 4 in Mexico City (UTC-6).
-        val text = formatEventDate(Instant.parse("2026-12-05T02:00:00Z"), ZoneId.of("America/Mexico_City"))
-        assertTrue(text, text.contains("4") && text.contains("2026") && text.endsWith("20:00"))
+        val phoneZone = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo")) // the phone's zone must not matter
+            assertEquals("vie 4 dic 2026, 20:00", formatEventDate(Instant.parse("2026-12-05T02:00:00Z")))
+        } finally {
+            TimeZone.setDefault(phoneZone)
+        }
     }
 
     @Test

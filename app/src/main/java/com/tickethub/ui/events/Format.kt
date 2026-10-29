@@ -11,9 +11,11 @@ import java.util.Locale
 private val MEXICO = Locale.forLanguageTag("es-MX")
 private val DATE_FORMAT = DateTimeFormatter.ofPattern("EEE d MMM yyyy, HH:mm", MEXICO)
 
-/** API dates are UTC; the user sees them in the phone's time zone. */
-fun formatEventDate(instant: Instant, zone: ZoneId = ZoneId.systemDefault()): String =
-    DATE_FORMAT.format(instant.atZone(zone))
+/** Events happen in Mexico, so times always show in Mexico City time, whatever the phone's zone. */
+val MEXICO_CITY: ZoneId = ZoneId.of("America/Mexico_City")
+
+/** API dates are UTC. */
+fun formatEventDate(instant: Instant): String = DATE_FORMAT.format(instant.atZone(MEXICO_CITY))
 
 fun formatPrice(price: BigDecimal, currency: Currency): String =
     NumberFormat.getCurrencyInstance(MEXICO).apply {
