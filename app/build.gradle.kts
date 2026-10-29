@@ -33,7 +33,7 @@ android {
         release {
             buildConfigField("String", "BASE_URL", "\"$releaseBaseUrl\"")
             optimization {
-                enable = false
+                enable = true
             }
         }
     }

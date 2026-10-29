@@ -1,12 +1,11 @@
-# Add project specific R8 rules here.
-# AGP will combine all keep rule files in src/main/keepRules to pass to R8
-#
-# For more details, see
-#   https://d.android.com/r/tools/r8/keep-rules
+# Project specific R8 rules. AGP combines all keep rule files in src/main/keepRules.
+# Retrofit, OkHttp and kotlinx.serialization ship their own consumer rules; these only cover
+# what this app reads by reflection.
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# AuthInterceptor reads @RequiresAuth (and its refreshOn401 value) from the Retrofit service method at runtime.
+-keepattributes RuntimeVisibleAnnotations
+-keep @interface com.tickethub.data.remote.api.RequiresAuth { *; }
+
+# DTOs are built by kotlinx.serialization through Retrofit (including generic PageDto<T>).
+# Keep them whole so field names and generated serializers stay intact.
+-keep class com.tickethub.data.remote.dto.** { *; }
