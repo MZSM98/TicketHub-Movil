@@ -70,6 +70,27 @@ class SessionPersistenceTest {
     }
 
     @Test
+    fun `failed save leaves no temp file and no older session`() {
+        store.save(Tokens("access-1", "refresh-1"))
+        File(file.path + ".tmp").mkdirs() // a directory in the way: writing the temp file fails
+
+        store.save(Tokens("access-2", "refresh-2"))
+
+        assertFalse(file.exists())
+        assertFalse(File(file.path + ".tmp").exists())
+    }
+
+    @Test
+    fun `rename failure deletes the temp file`() {
+        file.mkdirs() // a non-empty directory in the way: the rename fails
+        File(file, "x").writeText("x")
+
+        store.save(Tokens("access-1", "refresh-1"))
+
+        assertFalse(File(file.path + ".tmp").exists())
+    }
+
+    @Test
     fun `corrupt file clears the session`() {
         file.writeText("garbage")
 

@@ -3,6 +3,7 @@ package com.tickethub.data.local
 import com.tickethub.data.remote.SessionStore
 import com.tickethub.data.remote.Tokens
 import java.io.File
+import java.io.FileOutputStream
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -37,12 +38,16 @@ class EncryptedSessionStore(private val file: File, private val cipher: SecretCi
             file.delete()
             return
         }
+        val tmp = File(file.path + ".tmp")
         try {
             val plain = Json.encodeToString(Saved(tokens.accessToken, tokens.refreshToken)).encodeToByteArray()
-            val tmp = File(file.path + ".tmp")
-            tmp.writeBytes(cipher.encrypt(plain))
+            FileOutputStream(tmp).use { out ->
+                out.write(cipher.encrypt(plain))
+                out.fd.sync() // on disk before the rename makes it the saved session
+            }
             if (!tmp.renameTo(file)) error("rename failed")
         } catch (_: Exception) {
+            tmp.delete()
             file.delete() // never leave an older session behind; the in-memory one keeps working
         }
     }
