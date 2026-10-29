@@ -1,0 +1,139 @@
+package com.tickethub.data
+
+import com.tickethub.data.remote.ApiClient
+import com.tickethub.data.remote.dto.CreateReservationRequestDto
+import com.tickethub.data.remote.dto.EventDto
+import com.tickethub.data.remote.dto.LoginResponseDto
+import com.tickethub.data.remote.dto.PageDto
+import com.tickethub.data.remote.dto.PurchaseResultDto
+import com.tickethub.data.remote.dto.ReservationDto
+import com.tickethub.data.remote.dto.TicketDto
+import com.tickethub.domain.model.EventCategory
+import com.tickethub.domain.model.ReservationRequestItem
+import com.tickethub.domain.model.Role
+import com.tickethub.domain.model.TicketIssuance
+import java.math.BigDecimal
+import java.time.Instant
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/** Parses the examples of the approved OpenAPI contracts (tickethub-api/contracts). */
+class ContractJsonTest {
+    private val json = ApiClient.json
+
+    @Test
+    fun `login response example from identity yaml`() {
+        val body = """
+            {"accessToken":"eyJ.a.b","tokenType":"Bearer","expiresIn":3600,
+             "refreshToken":"q8Zt3vN1xYb7Lm0Pc4Rk9sWd2Fh6Ju5EaGo1TiVn8Mw","refreshExpiresIn":604800,
+             "user":{"id":101,"name":"Ana López","email":"ana.lopez@example.com","role":"BUYER",
+                     "status":"ACTIVE","organizationName":null,"employerId":null,"mustChangePassword":false,
+                     "createdAt":"2026-10-26T15:10:00Z","updatedAt":"2026-10-26T15:10:00Z"}}
+        """.trimIndent()
+
+        val login = json.decodeFromString<LoginResponseDto>(body)
+
+        assertEquals(3600L, login.expiresIn)
+        assertEquals(Role.BUYER, login.user.role)
+        assertNull(login.user.employerId)
+        assertNull(login.user.deletedAt)
+    }
+
+    @Test
+    fun `events page example from catalog yaml maps to domain`() {
+        val body = """
+            {"items":[{"id":12,"organizerId":7,"title":"Noche de Rock Nacional",
+              "description":"Concierto con bandas invitadas.","category":"CONCERT",
+              "startsAt":"2026-12-05T02:00:00Z","status":"PUBLISHED",
+              "posterUrl":"http://localhost:8080/api/v1/events/12/poster",
+              "venue":{"id":3,"name":"Auditorio Telmex","address":"Av. Obreros de Cananea 1500","city":"Zapopan"},
+              "createdAt":"2026-10-20T18:00:00Z","updatedAt":"2026-10-21T18:00:00Z"}],
+             "page":1,"pageSize":20,"totalItems":1,"totalPages":1}
+        """.trimIndent()
+
+        val page = json.decodeFromString<PageDto<EventDto>>(body).toDomain { it.toDomain() }
+
+        val event = page.items.single()
+        assertEquals(EventCategory.CONCERT, event.category)
+        assertEquals(Instant.parse("2026-12-05T02:00:00Z"), event.startsAt)
+        assertEquals("Zapopan", event.venue.city)
+        assertEquals(1, page.totalPages)
+    }
+
+    @Test
+    fun `reservation 201 example from inventory yaml keeps money exact`() {
+        // POST /reservations 201 example (inventory.yaml): two VIP seats of 2500.00 each.
+        val body = """
+            {"id":5001,"userId":101,"eventId":12,"status":"ACTIVE","createdAt":"2026-10-26T15:40:00Z",
+             "expiresAt":"2026-10-26T15:50:00Z","secondsRemaining":600,"total":"5000.00","currency":"MXN",
+             "items":[{"zoneId":31,"zoneName":"VIP","seatId":9002,"rowLabel":"A","seatNumber":2,"quantity":1,"unitPrice":"2500.00"},
+                      {"zoneId":31,"zoneName":"VIP","seatId":9004,"rowLabel":"A","seatNumber":4,"quantity":1,"unitPrice":"2500.00"}]}
+        """.trimIndent()
+
+        val reservation = json.decodeFromString<ReservationDto>(body).toDomain()
+
+        assertEquals(BigDecimal("5000.00"), reservation.total)
+        assertEquals("5000.00", reservation.total.toPlainString())
+        val sum = reservation.items.fold(BigDecimal.ZERO) { acc, item -> acc + item.unitPrice * item.quantity.toBigDecimal() }
+        assertEquals(reservation.total, sum)
+        assertEquals(Instant.parse("2026-10-26T15:50:00Z"), reservation.expiresAt)
+        assertEquals(listOf(9002L, 9004L), reservation.items.map { it.seatId })
+    }
+
+    @Test
+    fun `money mapping keeps two decimals without floating point error`() {
+        assertEquals(BigDecimal("0.30"), "0.10".toMoney() + "0.20".toMoney())
+        assertEquals(2, "1500.00".toMoney().scale())
+    }
+
+    @Test
+    fun `reservation request omits null fields`() {
+        val request = CreateReservationRequestDto(
+            eventId = 12,
+            items = listOf(
+                ReservationRequestItem.NumberedSeat(9002).toDto(),
+                ReservationRequestItem.GeneralPlaces(zoneId = 32, quantity = 3).toDto(),
+            ),
+        )
+
+        assertEquals(
+            """{"eventId":12,"items":[{"seatId":9002},{"zoneId":32,"quantity":3}]}""",
+            json.encodeToString(request),
+        )
+    }
+
+    @Test
+    fun `purchase result example from purchase yaml`() {
+        val body = """
+            {"purchase":{"id":8001,"reservationId":5001,"userId":101,"eventId":12,"total":"5000.00","currency":"MXN",
+              "paymentProvider":"stripe","paymentReference":"pi_3Q0aBcDeFgHiJkLm","status":"PAID","failedAttempts":0,
+              "createdAt":"2026-10-26T15:45:10Z"},
+             "ticketIssuance":"ISSUED",
+             "ticketIds":["3f1c9a6e-6b2d-4c8e-9a51-2f0d7c1e4b10","8a7e2d10-1c4f-4b9a-b3e2-77c0d9f1a5e3"]}
+        """.trimIndent()
+
+        val result = json.decodeFromString<PurchaseResultDto>(body).toDomain()
+
+        assertEquals(TicketIssuance.ISSUED, result.ticketIssuance)
+        assertEquals("3f1c9a6e-6b2d-4c8e-9a51-2f0d7c1e4b10", result.ticketIds.first())
+    }
+
+    @Test
+    fun `general zone ticket has no seat`() {
+        val body = """
+            {"id":"8a7e2d10-1c4f-4b9a-b3e2-77c0d9f1a5e3","purchaseId":8001,"status":"VALID","usedAt":null,
+             "qrImageUrl":"http://localhost:8080/api/v1/tickets/8a7e2d10-1c4f-4b9a-b3e2-77c0d9f1a5e3/qr",
+             "signedToken":"eyJ.x.y",
+             "event":{"id":12,"title":"Noche de Rock Nacional","startsAt":"2026-12-05T02:00:00Z",
+                      "venueName":"Auditorio Telmex","city":"Zapopan","status":"PUBLISHED"},
+             "zone":{"id":32,"name":"General","type":"GENERAL"},"seat":null,"issuedAt":"2026-10-26T15:45:12Z"}
+        """.trimIndent()
+
+        val ticket = json.decodeFromString<TicketDto>(body).toDomain()
+
+        assertNull(ticket.seatNumber)
+        assertNull(ticket.usedAt)
+        assertEquals("General", ticket.zoneName)
+    }
+}

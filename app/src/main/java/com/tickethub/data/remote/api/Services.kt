@@ -1,0 +1,145 @@
+package com.tickethub.data.remote.api
+
+import com.tickethub.data.remote.dto.ChangePasswordRequestDto
+import com.tickethub.data.remote.dto.CreateReservationRequestDto
+import com.tickethub.data.remote.dto.EventAvailabilityDto
+import com.tickethub.data.remote.dto.EventDto
+import com.tickethub.data.remote.dto.LoginRequestDto
+import com.tickethub.data.remote.dto.LoginResponseDto
+import com.tickethub.data.remote.dto.PageDto
+import com.tickethub.data.remote.dto.ProcessPurchaseRequestDto
+import com.tickethub.data.remote.dto.PurchaseDto
+import com.tickethub.data.remote.dto.PurchaseResultDto
+import com.tickethub.data.remote.dto.RefreshTokenRequestDto
+import com.tickethub.data.remote.dto.RegisterBuyerRequestDto
+import com.tickethub.data.remote.dto.ReservationDto
+import com.tickethub.data.remote.dto.SeatMapDto
+import com.tickethub.data.remote.dto.TicketDto
+import com.tickethub.data.remote.dto.TokenPairDto
+import com.tickethub.data.remote.dto.UserDto
+import com.tickethub.data.remote.dto.ValidateTicketRequestDto
+import com.tickethub.data.remote.dto.ValidationResultDto
+import com.tickethub.domain.model.EventCategory
+import com.tickethub.domain.model.TicketStatus
+import retrofit2.Call
+import retrofit2.Response
+import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.POST
+import retrofit2.http.PUT
+import retrofit2.http.Path
+import retrofit2.http.Query
+
+// Client routes of the API Gateway used by the app. Paths are relative to BuildConfig.BASE_URL
+// (".../api/v1/"), so they must not start with "/". @RequiresAuth = the contract route needs bearerAuth.
+
+/** identity.yaml */
+interface IdentityService {
+    @POST("auth/register")
+    suspend fun register(@Body body: RegisterBuyerRequestDto): UserDto
+
+    @POST("auth/login")
+    suspend fun login(@Body body: LoginRequestDto): LoginResponseDto
+
+    /** Blocking [Call]: it runs inside the OkHttp interceptor that retries a 401 (see TokenRefresher). */
+    @POST("auth/refresh")
+    fun refresh(@Body body: RefreshTokenRequestDto): Call<TokenPairDto>
+
+    /** 204 No Content. Public: the refresh token is the credential. */
+    @POST("auth/logout")
+    suspend fun logout(@Body body: RefreshTokenRequestDto): Response<Unit>
+
+    @RequiresAuth
+    @GET("users/me")
+    suspend fun me(): UserDto
+
+    /** 204 No Content. */
+    @RequiresAuth
+    @PUT("users/me/password")
+    suspend fun changePassword(@Body body: ChangePasswordRequestDto): Response<Unit>
+}
+
+/** catalog.yaml */
+interface CatalogService {
+    /** Dates are ISO-8601 UTC strings, for example "2026-11-01T00:00:00Z". */
+    @GET("events")
+    suspend fun listEvents(
+        @Query("q") q: String? = null,
+        @Query("category") category: EventCategory? = null,
+        @Query("city") city: String? = null,
+        @Query("venueId") venueId: Long? = null,
+        @Query("from") from: String? = null,
+        @Query("to") to: String? = null,
+        @Query("page") page: Int? = null,
+        @Query("pageSize") pageSize: Int? = null,
+    ): PageDto<EventDto>
+
+    /** Token optional in the contract; only the owner organizer or an ADMIN gains from it, so the app sends none. */
+    @GET("events/{eventId}")
+    suspend fun getEvent(@Path("eventId") eventId: Long): EventDto
+
+    /** STAFF only. A plain array, not a page. */
+    @RequiresAuth
+    @GET("staff/events")
+    suspend fun staffEvents(): List<EventDto>
+}
+
+/** inventory.yaml */
+interface InventoryService {
+    @GET("events/{eventId}/availability")
+    suspend fun getAvailability(@Path("eventId") eventId: Long): EventAvailabilityDto
+
+    @GET("zones/{zoneId}/seats")
+    suspend fun getSeatMap(@Path("zoneId") zoneId: Long): SeatMapDto
+
+    @RequiresAuth
+    @POST("reservations")
+    suspend fun createReservation(@Body body: CreateReservationRequestDto): ReservationDto
+
+    @RequiresAuth
+    @GET("reservations/active")
+    suspend fun getActiveReservation(): ReservationDto
+
+    @RequiresAuth
+    @GET("reservations/{reservationId}")
+    suspend fun getReservation(@Path("reservationId") reservationId: Long): ReservationDto
+
+    @RequiresAuth
+    @POST("reservations/{reservationId}/cancel")
+    suspend fun cancelReservation(@Path("reservationId") reservationId: Long): ReservationDto
+}
+
+/** purchase.yaml */
+interface PurchaseService {
+    @RequiresAuth
+    @POST("purchases")
+    suspend fun purchase(@Body body: ProcessPurchaseRequestDto): PurchaseResultDto
+
+    @RequiresAuth
+    @GET("purchases/me")
+    suspend fun myPurchases(
+        @Query("page") page: Int? = null,
+        @Query("pageSize") pageSize: Int? = null,
+    ): PageDto<PurchaseDto>
+}
+
+/** ticket.yaml */
+interface TicketService {
+    @RequiresAuth
+    @GET("tickets/me")
+    suspend fun myTickets(
+        @Query("status") status: TicketStatus? = null,
+        @Query("eventId") eventId: Long? = null,
+        @Query("page") page: Int? = null,
+        @Query("pageSize") pageSize: Int? = null,
+    ): PageDto<TicketDto>
+
+    @RequiresAuth
+    @GET("tickets/{ticketId}")
+    suspend fun getTicket(@Path("ticketId") ticketId: String): TicketDto
+
+    /** STAFF only. */
+    @RequiresAuth
+    @POST("tickets/validate")
+    suspend fun validate(@Body body: ValidateTicketRequestDto): ValidationResultDto
+}
