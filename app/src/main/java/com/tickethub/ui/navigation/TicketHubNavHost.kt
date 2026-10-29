@@ -1,6 +1,7 @@
 package com.tickethub.ui.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.compose.NavHost
@@ -30,6 +31,12 @@ fun TicketHubNavHost() {
     val start: Any = remember { if (app.container.authRepository.hasSession()) HomeRoute else LoginRoute }
     val goHome: () -> Unit = {
         navController.navigate(HomeRoute) { popUpTo(LoginRoute) { inclusive = true } }
+    }
+    // When the session ends anywhere (logout, refresh rejected), go back to login with an empty back stack.
+    LaunchedEffect(navController) {
+        app.container.authRepository.sessionEnded().collect {
+            navController.navigate(LoginRoute) { popUpTo(navController.graph.id) { inclusive = true } }
+        }
     }
     NavHost(navController = navController, startDestination = start) {
         composable<LoginRoute> { LoginScreen(onLoggedIn = goHome, onRegister = { navController.navigate(RegisterRoute) }) }

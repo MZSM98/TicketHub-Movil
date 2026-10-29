@@ -14,6 +14,7 @@ import com.tickethub.domain.model.Ticket
 import com.tickethub.domain.model.TicketStatus
 import com.tickethub.domain.model.TicketValidation
 import com.tickethub.domain.model.User
+import kotlinx.coroutines.flow.Flow
 
 // Every call throws ApiException when the API answers with an error (or the app rejects the
 // input or response itself), and java.io.IOException when the network fails.
@@ -34,6 +35,9 @@ interface AuthRepository {
 
     /** True if a session from a previous login is still saved. Its access token may have expired. */
     fun hasSession(): Boolean
+
+    /** Current login state; turns false on logout or when the server rejects the session (refresh 401). */
+    val isLoggedIn: Flow<Boolean>
 
     /** Rotates the token pair now. Calls that get a 401 already do this by themselves. */
     suspend fun refresh()

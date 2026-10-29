@@ -61,6 +61,8 @@ class RemoteAuthRepository(
 
     override fun hasSession() = tokens.tokens != null
 
+    override val isLoggedIn = tokens.loggedIn
+
     override suspend fun refresh() = refreshSession(stale = null)
 
     private suspend fun refreshSession(stale: Tokens?) {

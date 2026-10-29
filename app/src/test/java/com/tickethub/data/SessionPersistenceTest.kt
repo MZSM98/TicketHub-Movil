@@ -147,6 +147,7 @@ class SessionPersistenceTest {
             RemoteAuthRepository(t.client.create(), t.tokens, t.client.refresher).logout()
 
             assertNull(memory.saved)
+            assertFalse(t.tokens.loggedIn.value)
         }
     }
 
@@ -157,9 +158,11 @@ class SessionPersistenceTest {
             t.server.enqueue(json(401, UNAUTHORIZED))
             t.server.enqueue(json(401, INVALID_REFRESH))
 
+            assertTrue(t.tokens.loggedIn.value)
             expectApiException { RemoteTicketRepository(t.client.create()).myTickets() }
 
             assertNull(memory.saved)
+            assertFalse(t.tokens.loggedIn.value) // the app goes back to login
         }
     }
 

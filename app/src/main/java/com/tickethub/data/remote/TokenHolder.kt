@@ -3,6 +3,9 @@ package com.tickethub.data.remote
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** Access + refresh token, always replaced together (refresh rotates both). */
 data class Tokens(val accessToken: String, val refreshToken: String)
@@ -29,8 +32,12 @@ class TokenHolder(
 ) {
     private val current = AtomicReference<Tokens?>(store?.load())
     private val saveLock = Any()
+    private val loggedInState = MutableStateFlow(current.get() != null)
 
     val tokens: Tokens? get() = current.get()
+
+    /** False once the session is cleared: logout, or the server rejected the refresh. */
+    val loggedIn: StateFlow<Boolean> = loggedInState.asStateFlow()
 
     fun set(tokens: Tokens) {
         current.set(tokens)
@@ -49,11 +56,12 @@ class TokenHolder(
     fun compareAndSet(expected: Tokens, update: Tokens?): Boolean =
         current.compareAndSet(expected, update).also { if (it) persist() }
 
-    /** Queues a save of whatever is current now; the lock keeps queue order equal to change order. */
+    /** Publishes and queues a save of whatever is current now; the lock keeps both in change order. */
     private fun persist() {
-        val store = store ?: return
         synchronized(saveLock) {
             val snapshot = current.get()
+            loggedInState.value = snapshot != null
+            val store = store ?: return
             saveExecutor.execute { store.save(snapshot) }
         }
     }

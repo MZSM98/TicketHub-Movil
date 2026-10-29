@@ -7,6 +7,7 @@ import com.tickethub.domain.model.UserStatus
 import com.tickethub.domain.repository.AuthRepository
 import com.tickethub.domain.repository.ROLE_NOT_SUPPORTED
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 
 fun user(role: Role = Role.BUYER) = User(101, "Ana López", "ana.lopez@example.com", role, UserStatus.ACTIVE, null, false)
 
@@ -15,7 +16,12 @@ class FakeAuthRepository : AuthRepository {
     val calls = mutableListOf<String>()
     var loginAnswer: suspend () -> User = { user() }
     var registerAnswer: suspend () -> User = { user() }
-    var session = false
+    val loggedIn = MutableStateFlow(false)
+    var session: Boolean
+        get() = loggedIn.value
+        set(value) {
+            loggedIn.value = value
+        }
 
     /** Suspends login until completed, to observe the loading state. */
     fun holdLogin(): CompletableDeferred<User> = CompletableDeferred<User>().also { gate -> loginAnswer = { gate.await() } }
@@ -34,6 +40,7 @@ class FakeAuthRepository : AuthRepository {
     }
 
     override fun hasSession() = session
+    override val isLoggedIn = loggedIn
     override suspend fun refresh() = Unit
     override suspend fun logout() {
         calls += "logout"
