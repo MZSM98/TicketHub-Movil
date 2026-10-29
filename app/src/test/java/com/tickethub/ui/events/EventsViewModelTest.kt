@@ -94,4 +94,19 @@ class EventsViewModelTest {
         assertEquals("rock", repo.filters.last().q)
         assertEquals(2, repo.filters.last().page)
     }
+
+    @Test
+    fun `failed load more keeps the list, says why, and retry clears it`() {
+        repo.list = { f -> if (f.page == 2) throw IOException() else page(listOf(previewEvent), 1, 2) }
+        val vm = viewModel()
+        vm.onLoadMore()
+        val failed = (vm.state.list as LoadState.Content).value
+        assertEquals(listOf(previewEvent), failed.events)
+        assertEquals(UiText.Res(R.string.error_network), failed.loadMoreError)
+        repo.list = { page(listOf(second), 2, 2) }
+        vm.onLoadMore()
+        val ok = (vm.state.list as LoadState.Content).value
+        assertEquals(listOf(previewEvent, second), ok.events)
+        assertNull(ok.loadMoreError)
+    }
 }

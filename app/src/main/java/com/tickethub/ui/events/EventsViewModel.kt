@@ -9,6 +9,7 @@ import com.tickethub.domain.model.ApiException
 import com.tickethub.domain.model.Event
 import com.tickethub.domain.model.EventFilter
 import com.tickethub.domain.repository.EventRepository
+import com.tickethub.ui.auth.UiText
 import java.io.IOException
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +24,8 @@ data class EventList(
     /** The `q` these pages were loaded with; "Cargar más" keeps it even if the search box changed. */
     val query: String? = null,
     val loadingMore: Boolean = false,
+    /** The last "Cargar más" failed; the list stays and the user can try again. */
+    val loadMoreError: UiText? = null,
 ) {
     val hasMore: Boolean get() = page < totalPages
 }
@@ -53,17 +56,18 @@ class EventsViewModel(
     fun onRetry() = load()
 
     fun onLoadMore() {
-        val current = (state.list as? LoadState.Content)?.value ?: return
-        if (!current.hasMore || current.loadingMore) return
-        state = state.copy(list = LoadState.Content(current.copy(loadingMore = true)))
+        val shown = (state.list as? LoadState.Content)?.value ?: return
+        if (!shown.hasMore || shown.loadingMore) return
+        val current = shown.copy(loadMoreError = null)
+        state = state.copy(list = LoadState.Content(current.copy(loadingMore = true, loadMoreError = null)))
         job = viewModelScope.launch(context) {
             val next = try {
                 val page = events.listEvents(EventFilter(q = current.query, page = current.page + 1))
                 current.copy(events = current.events + page.items, page = page.page, totalPages = page.totalPages)
             } catch (e: ApiException) {
-                current // keep what is shown; the user can try again
+                current.copy(loadMoreError = e.toLoadError().text)
             } catch (e: IOException) {
-                current
+                current.copy(loadMoreError = e.toLoadError().text)
             }
             state = state.copy(list = LoadState.Content(next))
         }

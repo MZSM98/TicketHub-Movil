@@ -3,7 +3,6 @@ package com.tickethub.ui.events
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -33,6 +32,7 @@ import com.tickethub.domain.model.Event
 import com.tickethub.domain.model.EventCategory
 import com.tickethub.domain.model.EventStatus
 import com.tickethub.domain.model.Venue
+import com.tickethub.ui.auth.asString
 import com.tickethub.ui.theme.TicketHubTheme
 import java.time.Instant
 
@@ -88,9 +88,16 @@ private fun EventList(list: EventList, onLoadMore: () -> Unit, onEvent: (Long) -
         items(list.events, key = { it.id }) { event -> EventCard(event, onClick = { onEvent(event.id) }) }
         if (list.hasMore) {
             item {
-                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) {
-                    if (list.loadingMore) CircularProgressIndicator()
-                    else TextButton(onClick = onLoadMore) { Text(stringResource(R.string.events_load_more)) }
+                Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val error = list.loadMoreError
+                    when {
+                        list.loadingMore -> CircularProgressIndicator()
+                        error != null -> {
+                            Text(error.asString(), color = MaterialTheme.colorScheme.error)
+                            TextButton(onClick = onLoadMore) { Text(stringResource(R.string.action_retry)) }
+                        }
+                        else -> TextButton(onClick = onLoadMore) { Text(stringResource(R.string.events_load_more)) }
+                    }
                 }
             }
         }
