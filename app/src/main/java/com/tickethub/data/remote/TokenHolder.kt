@@ -1,5 +1,7 @@
 package com.tickethub.data.remote
 
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 
 /** Access + refresh token, always replaced together (refresh rotates both). */
@@ -17,8 +19,14 @@ interface SessionStore {
 /**
  * The current session. It starts from [store] (if any) and every change is saved there, so
  * logout and a rejected refresh (both clear it) also delete the saved copy.
+ *
+ * Saves run on [saveExecutor] (one background thread by default, so they keep their order and
+ * never block the caller, which may be the main thread).
  */
-class TokenHolder(private val store: SessionStore? = null) {
+class TokenHolder(
+    private val store: SessionStore? = null,
+    private val saveExecutor: Executor = Executors.newSingleThreadExecutor { Thread(it, "session-store").apply { isDaemon = true } },
+) {
     private val current = AtomicReference<Tokens?>(store?.load())
     private val saveLock = Any()
 
@@ -41,9 +49,12 @@ class TokenHolder(private val store: SessionStore? = null) {
     fun compareAndSet(expected: Tokens, update: Tokens?): Boolean =
         current.compareAndSet(expected, update).also { if (it) persist() }
 
-    /** Saves whatever is current now, so concurrent changes cannot leave an older value saved last. */
+    /** Queues a save of whatever is current now; the lock keeps queue order equal to change order. */
     private fun persist() {
         val store = store ?: return
-        synchronized(saveLock) { store.save(current.get()) }
+        synchronized(saveLock) {
+            val snapshot = current.get()
+            saveExecutor.execute { store.save(snapshot) }
+        }
     }
 }

@@ -55,8 +55,7 @@ class RemoteAuthRepository(
             revokeQuietly(response.refreshToken)
             throw ApiException(null, ROLE_NOT_SUPPORTED, "Esta aplicación es para compradores y personal de evento")
         }
-        // Saving the session encrypts it with the Keystore and writes a file: keep it off the main thread.
-        withContext(Dispatchers.IO) { tokens.set(Tokens(response.accessToken, response.refreshToken)) }
+        tokens.set(Tokens(response.accessToken, response.refreshToken)) // saved on TokenHolder's background thread
         return user
     }
 

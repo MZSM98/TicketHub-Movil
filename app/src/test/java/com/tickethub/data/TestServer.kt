@@ -13,7 +13,7 @@ import org.junit.Assert.fail
 /** MockWebServer + ApiClient pointed at it, for tests that need real HTTP. */
 class TestServer(store: SessionStore? = null) : AutoCloseable {
     val server = MockWebServer().apply { start() }
-    val tokens = TokenHolder(store)
+    val tokens = TokenHolder(store, saveExecutor = Runnable::run) // saves inline, so tests can check them
     val client = ApiClient(server.url("/api/v1/").toString(), tokens)
 
     override fun close() = server.close()

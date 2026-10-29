@@ -89,7 +89,7 @@ class SessionPersistenceTest {
     @Test
     fun `holder starts from the saved session and saves every change`() {
         val memory = MemoryStore(Tokens("access-1", "refresh-1"))
-        val holder = TokenHolder(memory)
+        val holder = TokenHolder(memory, Runnable::run)
         assertEquals(Tokens("access-1", "refresh-1"), holder.tokens)
 
         holder.set(Tokens("access-2", "refresh-2"))
@@ -100,6 +100,21 @@ class SessionPersistenceTest {
 
         holder.clear()
         assertNull(memory.saved)
+    }
+
+    @Test
+    fun `saves run on the background executor in change order`() {
+        val memory = MemoryStore()
+        val queued = mutableListOf<Runnable>()
+        val holder = TokenHolder(memory) { queued += it }
+
+        holder.set(Tokens("access-1", "refresh-1"))
+        holder.set(Tokens("access-2", "refresh-2"))
+        holder.clear()
+        assertEquals(0, memory.saves) // nothing written on the calling thread
+
+        val seen = queued.map { it.run(); memory.saved }
+        assertEquals(listOf(Tokens("access-1", "refresh-1"), Tokens("access-2", "refresh-2"), null), seen)
     }
 
     @Test
