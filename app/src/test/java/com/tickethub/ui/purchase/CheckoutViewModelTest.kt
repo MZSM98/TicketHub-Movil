@@ -1,0 +1,143 @@
+package com.tickethub.ui.purchase
+
+import com.tickethub.R
+import com.tickethub.domain.model.ApiException
+import com.tickethub.domain.model.ReservationStatus
+import com.tickethub.ui.auth.UiText
+import com.tickethub.ui.events.FakeEventRepository
+import com.tickethub.ui.events.previewEvent
+import java.io.IOException
+import java.math.BigDecimal
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CheckoutViewModelTest {
+    private val reservations = FakeReservationRepository()
+    private val purchases = FakePurchaseRepository()
+    private val events = FakeEventRepository().apply { event = { previewEvent } }
+    private var clock = 0L
+    private fun viewModel() = CheckoutViewModel(5001, reservations, purchases, events, Dispatchers.Unconfined) { clock }
+    private fun declined(left: Int) = ApiException(402, "PAYMENT_DECLINED", "Pago declinado", mapOf("attemptsRemaining" to left.toLong()))
+
+    @Test
+    fun `approved card pays and builds the confirmation from the server values`() {
+        val vm = viewModel()
+        vm.onPay()
+        assertEquals(listOf("pm_card_visa"), purchases.tokens)
+        val c = vm.state.confirmation!!
+        assertEquals(8001L, c.purchaseId)
+        assertEquals("Noche de Rock Nacional", c.eventTitle)
+        assertEquals("General", c.zones)
+        assertEquals(2, c.quantity)
+        assertEquals(BigDecimal("1800.00"), c.total)
+    }
+
+    @Test
+    fun `declined card shows the attempts left and allows another try`() {
+        purchases.pay = { throw declined(2) }
+        val vm = viewModel()
+        vm.onCardSelected(TestCard.DECLINED)
+        vm.onPay()
+        assertEquals(listOf("pm_card_chargeDeclined"), purchases.tokens)
+        assertEquals(UiText.Res(R.string.error_payment_declined), vm.state.error)
+        assertEquals(2, vm.state.attemptsRemaining)
+        assertTrue(vm.state.canPay)
+    }
+
+    @Test
+    fun `exhausted attempts end the checkout and block paying`() {
+        purchases.pay = { throw ApiException(402, "PAYMENT_ATTEMPTS_EXHAUSTED", "x", mapOf("attemptsRemaining" to 0L)) }
+        val vm = viewModel()
+        vm.onPay()
+        assertEquals(UiText.Res(R.string.error_attempts_exhausted), vm.state.finished)
+        assertFalse(vm.state.canPay)
+        vm.onPay()
+        assertEquals(1, purchases.tokens.size)
+    }
+
+    @Test
+    fun `the button is locked while a payment is in flight`() {
+        val gate = CompletableDeferred<Unit>()
+        purchases.pay = { gate.await(); paid() }
+        val vm = viewModel()
+        vm.onPay()
+        assertTrue(vm.state.paying)
+        assertFalse(vm.state.canPay)
+        vm.onPay()
+        gate.complete(Unit)
+        assertEquals(1, purchases.tokens.size)
+        assertEquals(8001L, vm.state.confirmation?.purchaseId)
+    }
+
+    @Test
+    fun `gateway 503 can be retried with the same reservation`() {
+        purchases.pay = { throw ApiException(503, "PAYMENT_GATEWAY_UNAVAILABLE", "x") }
+        val vm = viewModel()
+        vm.onPay()
+        assertEquals(UiText.Res(R.string.error_gateway), vm.state.error)
+        purchases.pay = { paid() }
+        vm.onPay()
+        assertEquals(8001L, vm.state.confirmation?.purchaseId)
+    }
+
+    @Test
+    fun `countdown follows the server seconds and a monotonic clock`() {
+        reservations.get = { reservation(secondsRemaining = 90) }
+        val vm = viewModel()
+        assertEquals(90, vm.state.secondsRemaining)
+        clock += 30_500
+        vm.onTick()
+        assertEquals(60, vm.state.secondsRemaining)
+        clock += 60_000
+        vm.onTick()
+        assertTrue(vm.state.expired)
+        vm.onPay()
+        assertTrue(purchases.tokens.isEmpty())
+    }
+
+    @Test
+    fun `server says expired on pay`() {
+        purchases.pay = { throw ApiException(410, "RESERVATION_EXPIRED", "Tiempo agotado") }
+        val vm = viewModel()
+        vm.onPay()
+        assertTrue(vm.state.expired)
+    }
+
+    @Test
+    fun `a reservation already expired or paid is not payable`() {
+        reservations.get = { reservation(status = ReservationStatus.EXPIRED, secondsRemaining = 0) }
+        assertTrue(viewModel().state.expired)
+        reservations.get = { reservation(status = ReservationStatus.CONFIRMED, secondsRemaining = 0) }
+        assertEquals(UiText.Res(R.string.error_already_paid), viewModel().state.finished)
+    }
+
+    @Test
+    fun `cancel calls the endpoint and leaves`() {
+        val vm = viewModel()
+        vm.onCancel()
+        assertEquals(listOf(5001L), reservations.cancelled)
+        assertTrue(vm.state.cancelled)
+    }
+
+    @Test
+    fun `cancel of an expired reservation shows it expired`() {
+        reservations.cancel = { throw ApiException(410, "RESERVATION_EXPIRED", "x") }
+        val vm = viewModel()
+        vm.onCancel()
+        assertTrue(vm.state.expired)
+        assertFalse(vm.state.cancelled)
+    }
+
+    @Test
+    fun `missing event title does not block the checkout`() {
+        events.event = { throw IOException() }
+        val vm = viewModel()
+        assertNull(vm.state.eventTitle)
+        assertTrue(vm.state.canPay)
+    }
+}

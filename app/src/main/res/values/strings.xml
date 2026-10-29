@@ -63,4 +63,23 @@
     <string name="error_already_paid">Esta reserva ya fue pagada.</string>
     <string name="error_reservation_not_active">La reserva ya no está activa.</string>
     <string name="error_gateway">La pasarela de pago no respondió. Puede intentar de nuevo; no se le cobrará dos veces.</string>
+    <string name="checkout_title">Resumen de su reserva</string>
+    <string name="checkout_time_left">Tiempo restante: %1$d:%2$02d</string>
+    <string name="checkout_seat">fila %1$s, asiento %2$d</string>
+    <string name="checkout_total">Total</string>
+    <string name="checkout_card">Método de pago</string>
+    <string name="card_approved">Tarjeta de prueba aprobada</string>
+    <string name="card_declined">Tarjeta de prueba rechazada</string>
+    <string name="checkout_pay">Pagar</string>
+    <string name="checkout_paying">Procesando pago…</string>
+    <string name="checkout_cancel">Cancelar reserva</string>
+    <string name="checkout_attempts_left">Intentos restantes: %1$d</string>
+    <string name="error_payment_declined">Pago declinado. Puede intentar de nuevo.</string>
+    <string name="back_to_events">Volver a eventos</string>
+    <string name="confirmation_title">Compra exitosa</string>
+    <string name="confirmation_id">Compra n.º %1$d</string>
+    <string name="confirmation_zone">Zona: %1$s</string>
+    <string name="confirmation_quantity">Cantidad: %1$d</string>
+    <string name="confirmation_total">Total pagado: %1$s</string>
+    <string name="confirmation_date">Fecha: %1$s</string>
 </resources>

@@ -1,0 +1,194 @@
+package com.tickethub.ui.purchase
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.tickethub.R
+import com.tickethub.domain.model.ApiException
+import com.tickethub.domain.model.Reservation
+import com.tickethub.domain.model.ReservationStatus
+import com.tickethub.domain.repository.EventRepository
+import com.tickethub.domain.repository.PurchaseRepository
+import com.tickethub.domain.repository.ReservationRepository
+import com.tickethub.ui.auth.UiText
+import com.tickethub.ui.events.LoadState
+import com.tickethub.ui.events.toLoadError
+import java.io.IOException
+import java.math.BigDecimal
+import java.time.Instant
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+/** Stripe test values from purchase.yaml (ProcessPurchaseRequest.paymentMethodToken). */
+enum class TestCard(val token: String) {
+    APPROVED("pm_card_visa"),
+    DECLINED("pm_card_chargeDeclined"),
+}
+
+/** What the confirmation screen shows; amounts and date come from the server. */
+data class Confirmation(
+    val purchaseId: Long,
+    val eventTitle: String?,
+    val zones: String,
+    val quantity: Int,
+    val total: BigDecimal,
+    val currency: String,
+    val createdAt: Instant,
+)
+
+data class CheckoutUiState(
+    val reservation: LoadState<Reservation> = LoadState.Loading,
+    val eventTitle: String? = null,
+    val secondsRemaining: Int = 0,
+    val expired: Boolean = false,
+    val card: TestCard = TestCard.APPROVED,
+    val paying: Boolean = false,
+    val cancelling: Boolean = false,
+    val error: UiText? = null,
+    /** From `details.attemptsRemaining` of 402 answers; null until the first decline. */
+    val attemptsRemaining: Int? = null,
+    /** The reservation can no longer be paid (attempts exhausted, already paid, cancelled). */
+    val finished: UiText? = null,
+    val cancelled: Boolean = false,
+    val confirmation: Confirmation? = null,
+) {
+    val canPay: Boolean
+        get() = reservation is LoadState.Content && !expired && finished == null && !paying && !cancelling &&
+            confirmation == null && attemptsRemaining != 0
+}
+
+/**
+ * Reservation summary, countdown, cancel and payment. The countdown starts from the server's
+ * `secondsRemaining` and advances with [elapsedMillis], a monotonic clock, never the wall clock.
+ */
+class CheckoutViewModel(
+    private val reservationId: Long,
+    private val reservations: ReservationRepository,
+    private val purchases: PurchaseRepository,
+    private val events: EventRepository,
+    private val context: CoroutineContext = Dispatchers.Main.immediate,
+    private val elapsedMillis: () -> Long = { System.nanoTime() / 1_000_000 },
+) : ViewModel() {
+    var state by mutableStateOf(CheckoutUiState())
+        private set
+
+    private var serverSeconds = 0
+    private var loadedAt = 0L
+
+    init {
+        load()
+    }
+
+    fun onRetry() = load()
+
+    fun onCardSelected(card: TestCard) {
+        state = state.copy(card = card)
+    }
+
+    /** Called every second by the screen. */
+    fun onTick() {
+        if (state.reservation !is LoadState.Content || state.expired || state.confirmation != null) return
+        val left = maxOf(0, serverSeconds - ((elapsedMillis() - loadedAt) / 1000).toInt())
+        state = state.copy(secondsRemaining = left, expired = left == 0)
+    }
+
+    fun onPay() {
+        val reservation = (state.reservation as? LoadState.Content)?.value ?: return
+        onTick()
+        if (!state.canPay) return
+        val card = state.card
+        state = state.copy(paying = true, error = null)
+        viewModelScope.launch(context) {
+            state = try {
+                val result = purchases.purchase(reservation.id, card.token)
+                state.copy(paying = false, confirmation = confirmation(reservation, result.purchase.id, result.purchase.total, result.purchase.createdAt))
+            } catch (e: ApiException) {
+                paymentFailed(e)
+            } catch (e: IOException) {
+                state.copy(paying = false, error = e.toPurchaseText())
+            }
+        }
+    }
+
+    fun onCancel() {
+        val reservation = (state.reservation as? LoadState.Content)?.value ?: return
+        if (state.paying || state.cancelling) return
+        state = state.copy(cancelling = true, error = null)
+        viewModelScope.launch(context) {
+            state = try {
+                reservations.cancelReservation(reservation.id)
+                state.copy(cancelling = false, cancelled = true)
+            } catch (e: ApiException) {
+                when (e.code) {
+                    "RESERVATION_EXPIRED" -> state.copy(cancelling = false, expired = true)
+                    "RESERVATION_ALREADY_CONFIRMED" -> state.copy(cancelling = false, finished = UiText.Res(R.string.error_already_paid))
+                    else -> state.copy(cancelling = false, error = e.toPurchaseText())
+                }
+            } catch (e: IOException) {
+                state.copy(cancelling = false, error = e.toPurchaseText())
+            }
+        }
+    }
+
+    private fun paymentFailed(e: ApiException): CheckoutUiState {
+        val s = state.copy(paying = false)
+        return when (e.code) {
+            "PAYMENT_DECLINED" -> s.copy(error = UiText.Res(R.string.error_payment_declined), attemptsRemaining = e.detailInt("attemptsRemaining"))
+            "PAYMENT_ATTEMPTS_EXHAUSTED" -> s.copy(finished = e.toPurchaseText(), attemptsRemaining = 0)
+            "RESERVATION_EXPIRED" -> s.copy(expired = true)
+            "RESERVATION_ALREADY_PAID", "RESERVATION_NOT_ACTIVE", "RESERVATION_NOT_FOUND" -> s.copy(finished = e.toPurchaseText())
+            // 503 PAYMENT_GATEWAY_UNAVAILABLE is safe to retry (the server resolves the earlier attempt).
+            else -> s.copy(error = e.toPurchaseText())
+        }
+    }
+
+    private fun confirmation(reservation: Reservation, purchaseId: Long, total: BigDecimal, createdAt: Instant) = Confirmation(
+        purchaseId = purchaseId,
+        eventTitle = state.eventTitle,
+        zones = reservation.items.map { it.zoneName }.distinct().joinToString(", "),
+        quantity = reservation.items.sumOf { it.quantity },
+        total = total,
+        currency = reservation.currency.name,
+        createdAt = createdAt,
+    )
+
+    private fun load() {
+        state = state.copy(reservation = LoadState.Loading, error = null)
+        viewModelScope.launch(context) {
+            val reservation = try {
+                reservations.getReservation(reservationId)
+            } catch (e: ApiException) {
+                state = state.copy(reservation = e.toLoadError())
+                return@launch
+            } catch (e: IOException) {
+                state = state.copy(reservation = e.toLoadError())
+                return@launch
+            }
+            serverSeconds = reservation.secondsRemaining
+            loadedAt = elapsedMillis()
+            state = state.copy(
+                reservation = LoadState.Content(reservation),
+                secondsRemaining = serverSeconds,
+                expired = reservation.status == ReservationStatus.EXPIRED ||
+                    (reservation.status == ReservationStatus.ACTIVE && serverSeconds == 0),
+                finished = when (reservation.status) {
+                    ReservationStatus.CONFIRMED -> UiText.Res(R.string.error_already_paid)
+                    ReservationStatus.CANCELLED -> UiText.Res(R.string.error_reservation_not_active)
+                    else -> null
+                },
+            )
+            // The title is only decoration: the summary works without it.
+            val title = try {
+                events.getEvent(reservation.eventId).title
+            } catch (e: ApiException) {
+                null
+            } catch (e: IOException) {
+                null
+            }
+            state = state.copy(eventTitle = title)
+        }
+    }
+}
