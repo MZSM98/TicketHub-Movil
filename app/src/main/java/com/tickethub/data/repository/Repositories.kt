@@ -79,12 +79,25 @@ class RemoteAuthRepository(
     /**
      * The body carries this device's refresh token so the API keeps this session (me.js keeps that
      * token and revokes every other one). The interceptor does not retry this route: a refresh would
-     * rotate that token and a retried body would carry the revoked one.
+     * rotate that token and a retried body would carry the revoked one. Instead, on 401 UNAUTHORIZED
+     * (expired access token) the session is refreshed here and the body is rebuilt with the new pair.
+     * 401 INVALID_CREDENTIALS (wrong current password) is thrown as is, without a refresh.
+     *
+     * Known limit (accepted, no lock on purpose): the interceptor reads the session again when it
+     * sends the PUT. If another request rotates the tokens between building the body and sending it,
+     * the body may carry a refresh token that was just revoked. The API then keeps that dead token
+     * and revokes the live one, so this device has to log in again. It needs the access token to
+     * expire in that same instant, so it is very unlikely.
      */
     override suspend fun changePassword(currentPassword: String, newPassword: String) {
         requireValidPassword(newPassword, field = "newPassword")
         val sent = tokens.tokens ?: throw noSession()
-        changePasswordError(currentPassword, newPassword, sent.refreshToken)?.let { throw it }
+        val error = changePasswordError(currentPassword, newPassword, sent.refreshToken) ?: return
+        if (error.httpStatus != 401 || error.code != "UNAUTHORIZED") throw error
+
+        refreshSession(stale = sent)
+        val current = tokens.tokens ?: throw noSession()
+        changePasswordError(currentPassword, newPassword, current.refreshToken)?.let { throw it }
     }
 
     /** Sends PUT /users/me/password; null on 204, else the API error. */
