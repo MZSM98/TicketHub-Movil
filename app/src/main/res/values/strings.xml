@@ -3,7 +3,7 @@
 
     <string name="login_title">Iniciar sesión</string>
     <string name="login_submit">Entrar</string>
-    <string name="login_go_register">¿No tienes cuenta? Regístrate</string>
+    <string name="login_go_register">¿No tiene cuenta? Regístrese</string>
     <string name="register_title">Crear cuenta</string>
     <string name="register_submit">Registrarme</string>
     <string name="register_go_login">Ya tengo cuenta</string>
@@ -23,7 +23,7 @@
     <string name="error_invalid_credentials">Credenciales inválidas</string>
     <string name="error_account_suspended">Su cuenta está suspendida, contacte al administrador</string>
     <string name="error_email_taken">El correo ya está registrado</string>
-    <string name="error_network">No se pudo conectar con el servidor. Revisa tu conexión.</string>
-    <string name="error_role_not_supported">Esta app es para compradores y personal de evento. Usa la aplicación de escritorio.</string>
-    <string name="account_created_login_failed">Tu cuenta se creó, pero no se pudo iniciar sesión. Vuelve e inicia sesión.</string>
+    <string name="error_network">No se pudo conectar con el servidor. Revise su conexión.</string>
+    <string name="error_role_not_supported">Esta app es para compradores y personal de evento. Use la aplicación de escritorio.</string>
+    <string name="account_created_login_failed">Su cuenta se creó, pero no se pudo iniciar sesión. Regrese e inicie sesión.</string>
 </resources>
