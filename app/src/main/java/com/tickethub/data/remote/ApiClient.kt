@@ -25,7 +25,10 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 class ApiClient(baseUrl: String, val tokens: TokenHolder) {
     val refresher = TokenRefresher(tokens) { create<IdentityService>() }
 
-    private val okHttp = OkHttpClient.Builder()
+    /** No auth and no logging: for public resources such as event posters. Shares pools with the API client. */
+    val publicHttp: OkHttpClient = OkHttpClient.Builder().build()
+
+    private val okHttp = publicHttp.newBuilder()
         .addInterceptor(AuthInterceptor(baseUrl.toHttpUrl(), tokens, refresher))
         .apply { debugInterceptors().forEach(::addInterceptor) }
         .build()

@@ -63,7 +63,7 @@ private fun EventDetailContent(
 private fun Detail(detail: EventDetail, onRetryZones: () -> Unit) {
     val event = detail.event
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        PosterPlaceholder(height = 180.dp)
+        Poster(event.posterUrl, height = 180.dp)
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(event.title, style = MaterialTheme.typography.headlineSmall)
             Text(formatEventDate(event.startsAt), style = MaterialTheme.typography.titleSmall)

@@ -107,7 +107,7 @@ private fun EventList(list: EventList, onLoadMore: () -> Unit, onEvent: (Long) -
 @Composable
 private fun EventCard(event: Event, onClick: () -> Unit) {
     Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clickable(onClick = onClick)) {
-        PosterPlaceholder(height = 96.dp)
+        Poster(event.posterUrl, height = 96.dp)
         Column(Modifier.padding(12.dp)) {
             Text(event.title, style = MaterialTheme.typography.titleMedium)
             Text(formatEventDate(event.startsAt), style = MaterialTheme.typography.bodyMedium)

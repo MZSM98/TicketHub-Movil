@@ -14,6 +14,7 @@ import com.tickethub.domain.repository.PurchaseRepository
 import com.tickethub.domain.repository.ReservationRepository
 import com.tickethub.domain.repository.TicketRepository
 import kotlinx.coroutines.CoroutineScope
+import okhttp3.OkHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
@@ -26,6 +27,9 @@ class AppContainer(baseUrl: String, sessionStore: SessionStore? = null) {
 
     /** Work that must outlive any screen (the logout revocation). Lives as long as the app process. */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Plain client (no token) for the image loader: the poster route is public. */
+    val publicHttpClient: OkHttpClient get() = client.publicHttp
 
     val authRepository: AuthRepository by lazy { RemoteAuthRepository(client.create(), client.tokens, client.refresher, appScope) }
     val eventRepository: EventRepository by lazy { RemoteEventRepository(client.create(), client.create()) }

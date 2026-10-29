@@ -1,12 +1,16 @@
 package com.tickethub
 
 import android.app.Application
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.tickethub.data.local.EncryptedSessionStore
 import com.tickethub.data.local.KeystoreCipher
 import com.tickethub.di.AppContainer
 import java.io.File
 
-class TicketHubApplication : Application() {
+class TicketHubApplication : Application(), SingletonImageLoader.Factory {
     lateinit var container: AppContainer
         private set
 
@@ -16,4 +20,10 @@ class TicketHubApplication : Application() {
         val sessionFile = File(noBackupFilesDir, "session.bin")
         container = AppContainer(BuildConfig.BASE_URL, EncryptedSessionStore(sessionFile, KeystoreCipher()))
     }
+
+    /** Coil loads posters (`posterUrl`, used as the API sends it) with the app's plain OkHttp client. */
+    override fun newImageLoader(context: PlatformContext): ImageLoader =
+        ImageLoader.Builder(context)
+            .components { add(OkHttpNetworkFetcherFactory(callFactory = { container.publicHttpClient })) }
+            .build()
 }

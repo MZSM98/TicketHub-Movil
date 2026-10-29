@@ -15,10 +15,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil3.compose.SubcomposeAsyncImage
 import com.tickethub.R
 import com.tickethub.ui.auth.asString
 
@@ -49,9 +51,25 @@ internal fun ErrorMessage(error: LoadState.Error, onRetry: () -> Unit, onBack: (
     }
 }
 
-/** Stands in for `posterUrl` until an image loader is approved (no new dependencies). */
+/** The event poster; the "Sin imagen" placeholder shows while loading, on error, and when there is no URL. */
 @Composable
-internal fun PosterPlaceholder(height: Dp, modifier: Modifier = Modifier) {
+internal fun Poster(url: String?, height: Dp, modifier: Modifier = Modifier) {
+    if (url == null) {
+        PosterPlaceholder(height, modifier)
+        return
+    }
+    SubcomposeAsyncImage(
+        model = url,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        loading = { PosterPlaceholder(height) },
+        error = { PosterPlaceholder(height) },
+        modifier = modifier.fillMaxWidth().height(height),
+    )
+}
+
+@Composable
+private fun PosterPlaceholder(height: Dp, modifier: Modifier = Modifier) {
     Box(
         modifier.fillMaxWidth().height(height).background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,
