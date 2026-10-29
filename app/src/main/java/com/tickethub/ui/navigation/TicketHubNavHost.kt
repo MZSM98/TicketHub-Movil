@@ -7,6 +7,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.toRoute
 import com.tickethub.TicketHubApplication
 import com.tickethub.ui.auth.LoginScreen
@@ -41,9 +42,13 @@ fun TicketHubNavHost() {
     val goHome: () -> Unit = {
         navController.navigate(HomeRoute) { popUpTo(LoginRoute) { inclusive = true } }
     }
-    // When the session ends anywhere (logout, refresh rejected), go back to login with an empty back stack.
+    // No session outside Login/Registro (also right after a restore): back to login, empty back stack.
     LaunchedEffect(navController) {
-        app.container.authRepository.sessionEnded().collect {
+        val onAuthScreen = {
+            val destination = navController.currentDestination
+            destination == null || destination.hasRoute<LoginRoute>() || destination.hasRoute<RegisterRoute>()
+        }
+        app.container.authRepository.loginNeeded(onAuthScreen).collect {
             navController.navigate(LoginRoute) { popUpTo(navController.graph.id) { inclusive = true } }
         }
     }

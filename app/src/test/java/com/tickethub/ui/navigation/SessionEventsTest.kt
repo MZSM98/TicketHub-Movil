@@ -9,30 +9,34 @@ import org.junit.Test
 
 class SessionEventsTest {
     private val auth = FakeAuthRepository()
-    private var ended = 0
+    private var onAuthScreen = false
+    private var sentToLogin = 0
 
     private fun collecting(block: () -> Unit) = runBlocking {
-        val job = launch(Dispatchers.Unconfined) { auth.sessionEnded().collect { ended++ } }
+        val job = launch(Dispatchers.Unconfined) { auth.loginNeeded { onAuthScreen }.collect { sentToLogin++ } }
         block()
         job.cancel()
     }
 
     @Test
-    fun `starting logged out does not count as an end, a later logout does`() = collecting {
-        assertEquals(0, ended)
-        auth.session = true
-        assertEquals(0, ended)
-        auth.session = false
-        assertEquals(1, ended)
+    fun `restored on Inicio without a session goes to login at start`() = collecting {
+        assertEquals(1, sentToLogin)
     }
 
     @Test
-    fun `session that ends while logged in is reported once`() {
+    fun `no session on the login screen stays there`() {
+        onAuthScreen = true
+        collecting { assertEquals(0, sentToLogin) }
+    }
+
+    @Test
+    fun `session that ends later is reported once`() {
         auth.session = true
         collecting {
+            assertEquals(0, sentToLogin)
             auth.session = false
             auth.session = false
-            assertEquals(1, ended)
+            assertEquals(1, sentToLogin)
         }
     }
 }
