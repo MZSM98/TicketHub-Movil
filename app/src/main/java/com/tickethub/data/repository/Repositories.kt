@@ -23,10 +23,12 @@ import com.tickethub.data.toDto
 import com.tickethub.domain.model.ApiException
 import com.tickethub.domain.model.EventFilter
 import com.tickethub.domain.model.ReservationRequestItem
+import com.tickethub.domain.model.Role
 import com.tickethub.domain.model.TicketStatus
 import com.tickethub.domain.model.User
 import com.tickethub.domain.model.requireValidPassword
 import com.tickethub.domain.repository.AuthRepository
+import com.tickethub.domain.repository.ROLE_NOT_SUPPORTED
 import com.tickethub.domain.repository.EventRepository
 import com.tickethub.domain.repository.PurchaseRepository
 import com.tickethub.domain.repository.ReservationRepository
@@ -45,11 +47,17 @@ class RemoteAuthRepository(
         return apiCall { api.register(RegisterBuyerRequestDto(name, email, password)) }.toDomain()
     }
 
-    override suspend fun login(email: String, password: String): User {
+    override suspend fun login(email: String, password: String, allowedRoles: Set<Role>): User {
         val response = apiCall { api.login(LoginRequestDto(email, password)) }
+        val user = response.user.toDomain()
+        if (user.role !in allowedRoles) {
+            // Checked before saving anything, so a crash here cannot leave this session on the device.
+            revokeQuietly(response.refreshToken)
+            throw ApiException(null, ROLE_NOT_SUPPORTED, "Esta aplicación es para compradores y personal de evento")
+        }
         // Saving the session encrypts it with the Keystore and writes a file: keep it off the main thread.
         withContext(Dispatchers.IO) { tokens.set(Tokens(response.accessToken, response.refreshToken)) }
-        return response.user.toDomain()
+        return user
     }
 
     override fun hasSession() = tokens.tokens != null
@@ -66,14 +74,18 @@ class RemoteAuthRepository(
     }
 
     override suspend fun logout() {
-        val refreshToken = tokens.tokens?.refreshToken
+        val refreshToken = tokens.tokens?.refreshToken ?: return
+        // Local first: if the app dies during the request, the user is still logged out.
+        tokens.clear()
+        revokeQuietly(refreshToken)
+    }
+
+    /** POST /auth/logout; idempotent on the server, and a network or API error is ignored. */
+    private suspend fun revokeQuietly(refreshToken: String) {
         try {
-            // Idempotent on the server. A network or API error must not keep the user logged in.
-            if (refreshToken != null) apiCall { api.logout(RefreshTokenRequestDto(refreshToken)) }
+            apiCall { api.logout(RefreshTokenRequestDto(refreshToken)) }
         } catch (_: IOException) {
         } catch (_: ApiException) {
-        } finally {
-            tokens.clear()
         }
     }
 

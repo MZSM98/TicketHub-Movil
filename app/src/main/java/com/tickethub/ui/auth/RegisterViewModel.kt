@@ -85,7 +85,7 @@ class RegisterViewModel(
             state = try {
                 auth.register(name, email, state.password)
                 state = state.copy(accountCreated = true)
-                auth.login(email, state.password)
+                auth.login(email, state.password, APP_ROLES)
                 state.copy(loading = false, loggedIn = true)
             } catch (e: ApiException) {
                 state.copy(loading = false, error = if (state.accountCreated) createdButNotLoggedIn else e.toUiText())

@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.tickethub.R
 import com.tickethub.domain.model.ApiException
+import com.tickethub.domain.repository.ROLE_NOT_SUPPORTED
 import java.io.IOException
 
 /** Text for the UI: a string resource, or a message that already comes in Spanish from the API. */
@@ -25,6 +26,7 @@ internal fun Exception.toUiText(): UiText = when (this) {
         "INVALID_CREDENTIALS" -> UiText.Res(R.string.error_invalid_credentials)
         "ACCOUNT_SUSPENDED" -> UiText.Res(R.string.error_account_suspended)
         "EMAIL_ALREADY_REGISTERED" -> UiText.Res(R.string.error_email_taken)
+        ROLE_NOT_SUPPORTED -> UiText.Res(R.string.error_role_not_supported)
         else -> UiText.Raw(message)
     }
     is IOException -> UiText.Res(R.string.error_network)

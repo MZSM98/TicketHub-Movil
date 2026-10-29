@@ -1,9 +1,11 @@
 package com.tickethub.ui.auth
 
+import com.tickethub.domain.model.ApiException
 import com.tickethub.domain.model.Role
 import com.tickethub.domain.model.User
 import com.tickethub.domain.model.UserStatus
 import com.tickethub.domain.repository.AuthRepository
+import com.tickethub.domain.repository.ROLE_NOT_SUPPORTED
 import kotlinx.coroutines.CompletableDeferred
 
 fun user(role: Role = Role.BUYER) = User(101, "Ana López", "ana.lopez@example.com", role, UserStatus.ACTIVE, null, false)
@@ -23,9 +25,12 @@ class FakeAuthRepository : AuthRepository {
         return registerAnswer()
     }
 
-    override suspend fun login(email: String, password: String): User {
+    override suspend fun login(email: String, password: String, allowedRoles: Set<Role>): User {
         calls += "login $email $password"
-        return loginAnswer().also { session = true }
+        val user = loginAnswer()
+        if (user.role !in allowedRoles) throw ApiException(null, ROLE_NOT_SUPPORTED, "rol")
+        session = true
+        return user
     }
 
     override fun hasSession() = session

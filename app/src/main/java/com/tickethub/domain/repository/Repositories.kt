@@ -8,6 +8,7 @@ import com.tickethub.domain.model.Purchase
 import com.tickethub.domain.model.PurchaseResult
 import com.tickethub.domain.model.Reservation
 import com.tickethub.domain.model.ReservationRequestItem
+import com.tickethub.domain.model.Role
 import com.tickethub.domain.model.SeatMap
 import com.tickethub.domain.model.Ticket
 import com.tickethub.domain.model.TicketStatus
@@ -17,12 +18,19 @@ import com.tickethub.domain.model.User
 // Every call throws ApiException when the API answers with an error (or the app rejects the
 // input or response itself), and java.io.IOException when the network fails.
 
+/** App-side ApiException code (httpStatus null): the account's role cannot use this app. */
+const val ROLE_NOT_SUPPORTED = "ROLE_NOT_SUPPORTED"
+
 interface AuthRepository {
     /** Checks the password limits before sending (VALIDATION_ERROR). */
     suspend fun register(name: String, email: String, password: String): User
 
-    /** Starts a session (saved on the device) and returns the logged-in user. */
-    suspend fun login(email: String, password: String): User
+    /**
+     * Starts a session (saved on the device) and returns the logged-in user. A user whose role is
+     * not in [allowedRoles] gets no session at all: nothing is saved, the server session is revoked
+     * and ApiException [ROLE_NOT_SUPPORTED] is thrown.
+     */
+    suspend fun login(email: String, password: String, allowedRoles: Set<Role>): User
 
     /** True if a session from a previous login is still saved. Its access token may have expired. */
     fun hasSession(): Boolean
@@ -30,7 +38,7 @@ interface AuthRepository {
     /** Rotates the token pair now. Calls that get a 401 already do this by themselves. */
     suspend fun refresh()
 
-    /** Ends the local session even if the server cannot be reached. */
+    /** Ends the local session first, then revokes it on the server (errors ignored). */
     suspend fun logout()
 
     suspend fun me(): User

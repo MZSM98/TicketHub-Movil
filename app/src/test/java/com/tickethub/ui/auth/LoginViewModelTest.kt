@@ -99,14 +99,13 @@ class LoginViewModelTest {
     }
 
     @Test
-    fun `organizer is logged out with a message`() {
+    fun `organizer gets no session and a message`() {
         auth.loginAnswer = { user(Role.ORGANIZER) }
         fill()
         vm.onSubmit()
 
         assertFalse(vm.state.loggedIn)
         assertEquals(UiText.Res(R.string.error_role_not_supported), vm.state.error)
-        assertEquals("logout", auth.calls.last())
         assertFalse(auth.hasSession())
     }
 

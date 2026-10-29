@@ -27,7 +27,7 @@ data class LoginUiState(
     val loggedIn: Boolean = false,
 )
 
-/** Roles this app serves: buyers and event staff. */
+/** Roles this app serves: buyers and event staff. Others get ROLE_NOT_SUPPORTED and no session. */
 internal val APP_ROLES = setOf(Role.BUYER, Role.STAFF)
 
 /** [context] runs the API calls; tests pass Dispatchers.Unconfined. */
@@ -66,13 +66,8 @@ class LoginViewModel(
         state = state.copy(loading = true, error = null)
         viewModelScope.launch(context) {
             state = try {
-                val user = auth.login(email, state.password)
-                if (user.role in APP_ROLES) {
-                    state.copy(loading = false, loggedIn = true)
-                } else {
-                    auth.logout() // organizers and admins use the desktop app
-                    state.copy(loading = false, error = UiText.Res(R.string.error_role_not_supported))
-                }
+                auth.login(email, state.password, APP_ROLES) // organizers and admins use the desktop app
+                state.copy(loading = false, loggedIn = true)
             } catch (e: ApiException) {
                 state.copy(loading = false, error = e.toUiText())
             } catch (e: IOException) {

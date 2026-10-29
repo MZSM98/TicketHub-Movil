@@ -89,7 +89,7 @@ class SessionRaceTest {
     fun `login during a refresh is not overwritten by it`() {
         serve(json(200, tokenPairJson("access-2", "refresh-2")))
 
-        val e = raceWithRefresh { auth.login("ana.lopez@example.com", "S3gura!2026") }
+        val e = raceWithRefresh { auth.login("ana.lopez@example.com", "S3gura!2026", ANY_ROLE) }
 
         assertEquals("UNAUTHORIZED", e.code)
         assertEquals(Tokens("access-new", "refresh-new"), t.tokens.tokens)
@@ -101,7 +101,7 @@ class SessionRaceTest {
         serve(json(200, tokenPairJson("access-2", "refresh-2")))
         logoutAnswer = json(503, """{"code":"SERVICE_UNAVAILABLE","message":"Servicio temporalmente inactivo"}""")
 
-        val e = raceWithRefresh { auth.login("ana.lopez@example.com", "S3gura!2026") }
+        val e = raceWithRefresh { auth.login("ana.lopez@example.com", "S3gura!2026", ANY_ROLE) }
 
         assertEquals("UNAUTHORIZED", e.code) // same answer as when the revocation succeeds
         assertEquals(Tokens("access-new", "refresh-new"), t.tokens.tokens)
@@ -115,7 +115,7 @@ class SessionRaceTest {
         t.tokens.set(Tokens("access-1", "refresh-1"))
         val call = async(Dispatchers.IO) { expectApiException { tickets.myTickets() } }
         withContext(Dispatchers.IO) { assertTrue(refreshArrived.await(5, TimeUnit.SECONDS)) }
-        auth.login("ana.lopez@example.com", "S3gura!2026")
+        auth.login("ana.lopez@example.com", "S3gura!2026", ANY_ROLE)
         releaseRefresh.countDown()
         withContext(Dispatchers.IO) { assertTrue(logoutArrived.await(5, TimeUnit.SECONDS)) } // revocation in flight
 
@@ -131,7 +131,7 @@ class SessionRaceTest {
     fun `rejected refresh does not clear a login made meanwhile`() {
         serve(json(401, INVALID_REFRESH))
 
-        val e = raceWithRefresh { auth.login("ana.lopez@example.com", "S3gura!2026") }
+        val e = raceWithRefresh { auth.login("ana.lopez@example.com", "S3gura!2026", ANY_ROLE) }
 
         assertEquals("INVALID_REFRESH_TOKEN", e.code)
         assertEquals(Tokens("access-new", "refresh-new"), t.tokens.tokens)
@@ -164,7 +164,7 @@ class SessionRaceTest {
         withContext(Dispatchers.IO) { assertTrue(firstArrived.await(5, TimeUnit.SECONDS)) }
 
         auth.logout()
-        auth.login("ana.lopez@example.com", "S3gura!2026")
+        auth.login("ana.lopez@example.com", "S3gura!2026", ANY_ROLE)
         releaseFirst.countDown()
 
         assertEquals("UNAUTHORIZED", call.await().code)

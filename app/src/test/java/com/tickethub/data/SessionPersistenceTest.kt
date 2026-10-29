@@ -7,6 +7,8 @@ import com.tickethub.data.remote.TokenHolder
 import com.tickethub.data.remote.Tokens
 import com.tickethub.data.repository.RemoteAuthRepository
 import com.tickethub.data.repository.RemoteTicketRepository
+import com.tickethub.domain.model.Role
+import com.tickethub.domain.repository.ROLE_NOT_SUPPORTED
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
@@ -147,10 +149,29 @@ class SessionPersistenceTest {
             val auth = RemoteAuthRepository(t.client.create(), t.tokens, t.client.refresher)
             assertFalse(auth.hasSession())
 
-            auth.login("ana.lopez@example.com", "S3gura!2026")
+            auth.login("ana.lopez@example.com", "S3gura!2026", ANY_ROLE)
 
             assertEquals(Tokens("access-1", "refresh-1"), memory.saved)
             assertTrue(auth.hasSession())
+        }
+    }
+
+    @Test
+    fun `organizer login saves nothing and revokes the server session`() = runBlocking {
+        val memory = MemoryStore()
+        TestServer(memory).use { t ->
+            t.server.enqueue(json(200, loginJson("access-1", "refresh-1").replace("\"BUYER\"", "\"ORGANIZER\"")))
+            t.server.enqueue(MockResponse(204))
+            val auth = RemoteAuthRepository(t.client.create(), t.tokens, t.client.refresher)
+
+            val e = expectApiException { auth.login("ana.lopez@example.com", "S3gura!2026", setOf(Role.BUYER, Role.STAFF)) }
+
+            assertEquals(ROLE_NOT_SUPPORTED, e.code)
+            assertNull(memory.saved)
+            assertEquals(0, memory.saves)
+            assertFalse(auth.hasSession())
+            t.server.takeRequest()
+            assertEquals("""{"refreshToken":"refresh-1"}""", t.server.takeRequest().body!!.utf8())
         }
     }
 }

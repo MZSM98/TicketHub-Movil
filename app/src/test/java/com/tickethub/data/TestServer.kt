@@ -4,6 +4,7 @@ import com.tickethub.data.remote.ApiClient
 import com.tickethub.data.remote.SessionStore
 import com.tickethub.data.remote.TokenHolder
 import com.tickethub.domain.model.ApiException
+import com.tickethub.domain.model.Role
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.Headers.Companion.headersOf
@@ -29,6 +30,8 @@ fun loginJson(access: String, refresh: String) =
         """"user":{"id":101,"name":"Ana López","email":"ana.lopez@example.com","role":"BUYER","status":"ACTIVE",""" +
         """"organizationName":null,"employerId":null,"mustChangePassword":false,""" +
         """"createdAt":"2026-10-26T15:10:00Z","updatedAt":"2026-10-26T15:10:00Z"}}"""
+
+val ANY_ROLE = Role.entries.toSet()
 
 const val EMPTY_TICKET_PAGE = """{"items":[],"page":1,"pageSize":20,"totalItems":0,"totalPages":0}"""
 const val UNAUTHORIZED = """{"code":"UNAUTHORIZED","message":"Sesión no válida o expirada, inicie sesión de nuevo"}"""
