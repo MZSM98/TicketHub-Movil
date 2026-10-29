@@ -16,7 +16,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** Loaded pages of `GET /events`, joined. */
-data class EventList(val events: List<Event>, val page: Int, val totalPages: Int, val loadingMore: Boolean = false) {
+data class EventList(
+    val events: List<Event>,
+    val page: Int,
+    val totalPages: Int,
+    /** The `q` these pages were loaded with; "Cargar más" keeps it even if the search box changed. */
+    val query: String? = null,
+    val loadingMore: Boolean = false,
+) {
     val hasMore: Boolean get() = page < totalPages
 }
 
@@ -51,7 +58,7 @@ class EventsViewModel(
         state = state.copy(list = LoadState.Content(current.copy(loadingMore = true)))
         job = viewModelScope.launch(context) {
             val next = try {
-                val page = events.listEvents(filter(current.page + 1))
+                val page = events.listEvents(EventFilter(q = current.query, page = current.page + 1))
                 current.copy(events = current.events + page.items, page = page.page, totalPages = page.totalPages)
             } catch (e: ApiException) {
                 current // keep what is shown; the user can try again
@@ -66,10 +73,11 @@ class EventsViewModel(
         job?.cancel()
         state = state.copy(list = LoadState.Loading)
         job = viewModelScope.launch(context) {
+            val query = state.query.trim().ifEmpty { null }
             val list = try {
-                val page = events.listEvents(filter(1))
+                val page = events.listEvents(EventFilter(q = query, page = 1))
                 if (page.items.isEmpty()) LoadState.Empty
-                else LoadState.Content(EventList(page.items, page.page, page.totalPages))
+                else LoadState.Content(EventList(page.items, page.page, page.totalPages, query))
             } catch (e: ApiException) {
                 e.toLoadError()
             } catch (e: IOException) {
@@ -78,6 +86,4 @@ class EventsViewModel(
             state = state.copy(list = list)
         }
     }
-
-    private fun filter(page: Int) = EventFilter(q = state.query.trim().ifEmpty { null }, page = page)
 }

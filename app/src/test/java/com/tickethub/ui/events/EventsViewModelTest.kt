@@ -82,4 +82,16 @@ class EventsViewModelTest {
         gate.complete(Unit)
         assertEquals(listOf(second), (vm.state.list as LoadState.Content).value.events)
     }
+
+    @Test
+    fun `load more uses the applied search, not the text being typed`() {
+        repo.list = { f -> page(listOf(previewEvent.copy(id = f.page.toLong())), f.page, 2) }
+        val vm = viewModel()
+        vm.onQueryChange("rock")
+        vm.onSearch()
+        vm.onQueryChange("jazz") // typed, not searched
+        vm.onLoadMore()
+        assertEquals("rock", repo.filters.last().q)
+        assertEquals(2, repo.filters.last().page)
+    }
 }
