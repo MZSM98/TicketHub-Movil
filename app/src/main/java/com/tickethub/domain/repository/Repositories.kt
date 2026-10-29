@@ -1,0 +1,70 @@
+package com.tickethub.domain.repository
+
+import com.tickethub.domain.model.Event
+import com.tickethub.domain.model.EventAvailability
+import com.tickethub.domain.model.EventFilter
+import com.tickethub.domain.model.Page
+import com.tickethub.domain.model.Purchase
+import com.tickethub.domain.model.PurchaseResult
+import com.tickethub.domain.model.Reservation
+import com.tickethub.domain.model.ReservationRequestItem
+import com.tickethub.domain.model.SeatMap
+import com.tickethub.domain.model.Ticket
+import com.tickethub.domain.model.TicketStatus
+import com.tickethub.domain.model.TicketValidation
+import com.tickethub.domain.model.User
+
+// Every call throws ApiException when the API answers with an error (or the app rejects the
+// input or response itself), and java.io.IOException when the network fails.
+
+interface AuthRepository {
+    /** Checks the password limits before sending (VALIDATION_ERROR). */
+    suspend fun register(name: String, email: String, password: String): User
+
+    /** Starts a session (tokens kept in memory) and returns the logged-in user. */
+    suspend fun login(email: String, password: String): User
+
+    /** Rotates the token pair now. Calls that get a 401 already do this by themselves. */
+    suspend fun refresh()
+
+    /** Ends the local session even if the server cannot be reached. */
+    suspend fun logout()
+
+    suspend fun me(): User
+
+    /** Other devices are logged out; this one keeps its session. Checks the new password limits before sending. */
+    suspend fun changePassword(currentPassword: String, newPassword: String)
+}
+
+interface EventRepository {
+    suspend fun listEvents(filter: EventFilter = EventFilter()): Page<Event>
+    suspend fun getEvent(eventId: Long): Event
+    suspend fun getAvailability(eventId: Long): EventAvailability
+    suspend fun getSeatMap(zoneId: Long): SeatMap
+
+    /** STAFF only (403 FORBIDDEN otherwise): events the caller can validate tickets for. */
+    suspend fun staffEvents(): List<Event>
+}
+
+interface ReservationRepository {
+    suspend fun createReservation(eventId: Long, items: List<ReservationRequestItem>): Reservation
+    suspend fun getActiveReservation(): Reservation
+    suspend fun getReservation(reservationId: Long): Reservation
+    suspend fun cancelReservation(reservationId: Long): Reservation
+}
+
+interface PurchaseRepository {
+    /** [paymentMethodToken] comes from the payment provider SDK, or a Stripe test value like `pm_card_visa`. */
+    suspend fun purchase(reservationId: Long, paymentMethodToken: String): PurchaseResult
+
+    /** PAID purchases, newest first. */
+    suspend fun myPurchases(page: Int = 1, pageSize: Int = 20): Page<Purchase>
+}
+
+interface TicketRepository {
+    suspend fun myTickets(status: TicketStatus? = null, eventId: Long? = null, page: Int = 1, pageSize: Int = 20): Page<Ticket>
+    suspend fun getTicket(ticketId: String): Ticket
+
+    /** STAFF only. [qrToken] is the raw text read from the QR. */
+    suspend fun validateTicket(eventId: Long, qrToken: String): TicketValidation
+}

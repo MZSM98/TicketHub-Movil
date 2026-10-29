@@ -1,0 +1,150 @@
+package com.tickethub.domain.model
+
+import java.math.BigDecimal
+import java.time.Instant
+
+data class Page<T>(
+    val items: List<T>,
+    val page: Int,
+    val pageSize: Int,
+    val totalItems: Int,
+    val totalPages: Int,
+)
+
+data class User(
+    val id: Long,
+    val name: String,
+    val email: String,
+    val role: Role,
+    val status: UserStatus,
+    /** Only for STAFF: id of the organizer that employs them. */
+    val employerId: Long?,
+    val mustChangePassword: Boolean,
+)
+
+data class Venue(val id: Long, val name: String, val address: String, val city: String)
+
+data class Event(
+    val id: Long,
+    val title: String,
+    val description: String,
+    val category: EventCategory,
+    val startsAt: Instant,
+    val status: EventStatus,
+    val posterUrl: String?,
+    val venue: Venue,
+)
+
+/** Filters of `GET /events`. Null means "not filtered". */
+data class EventFilter(
+    val q: String? = null,
+    val category: EventCategory? = null,
+    val city: String? = null,
+    val venueId: Long? = null,
+    val from: Instant? = null,
+    val to: Instant? = null,
+    val page: Int = 1,
+    val pageSize: Int = 20,
+)
+
+data class ZoneAvailability(
+    val id: Long,
+    val name: String,
+    val type: ZoneType,
+    val price: BigDecimal,
+    val currency: Currency,
+    val capacity: Int,
+    val available: Int,
+    val soldOut: Boolean,
+)
+
+data class EventAvailability(val eventId: Long, val soldOut: Boolean, val zones: List<ZoneAvailability>)
+
+data class Seat(val id: Long, val seatNumber: Int, val status: SeatStatus)
+
+data class SeatRow(val rowLabel: String, val seats: List<Seat>)
+
+data class SeatMap(
+    val zoneId: Long,
+    val eventId: Long,
+    val name: String,
+    val price: BigDecimal,
+    val currency: Currency,
+    val rows: List<SeatRow>,
+)
+
+/** One item of `POST /reservations`: a numbered seat, or N places in a general zone. */
+sealed interface ReservationRequestItem {
+    data class NumberedSeat(val seatId: Long) : ReservationRequestItem
+    data class GeneralPlaces(val zoneId: Long, val quantity: Int) : ReservationRequestItem
+}
+
+data class ReservationItem(
+    val zoneId: Long,
+    val zoneName: String,
+    val seatId: Long?,
+    val rowLabel: String?,
+    val seatNumber: Int?,
+    val quantity: Int,
+    val unitPrice: BigDecimal,
+)
+
+data class Reservation(
+    val id: Long,
+    val eventId: Long,
+    val status: ReservationStatus,
+    val expiresAt: Instant,
+    /** Server-computed, so the countdown does not depend on the device clock. */
+    val secondsRemaining: Int,
+    val total: BigDecimal,
+    val currency: Currency,
+    val items: List<ReservationItem>,
+)
+
+data class Purchase(
+    val id: Long,
+    val reservationId: Long,
+    val eventId: Long,
+    val total: BigDecimal,
+    val currency: Currency,
+    val status: PurchaseStatus,
+    val failedAttempts: Int,
+    val createdAt: Instant,
+)
+
+data class PurchaseResult(
+    val purchase: Purchase,
+    val ticketIssuance: TicketIssuance,
+    /** UUIDs. Empty when [ticketIssuance] is PENDING. */
+    val ticketIds: List<String>,
+)
+
+data class Ticket(
+    /** UUID. */
+    val id: String,
+    val purchaseId: Long,
+    val status: TicketStatus,
+    val usedAt: Instant?,
+    /** Same value encoded in the QR, so the app can draw the QR itself. */
+    val signedToken: String,
+    val eventId: Long,
+    val eventTitle: String,
+    val eventStartsAt: Instant,
+    val venueName: String,
+    val city: String,
+    val zoneName: String,
+    val zoneType: ZoneType,
+    val rowLabel: String?,
+    val seatNumber: Int?,
+    val issuedAt: Instant,
+)
+
+/** Successful `POST /tickets/validate` (green screen). Any rejection comes as [ApiException]. */
+data class TicketValidation(
+    val message: String,
+    val ticketId: String,
+    val zoneName: String,
+    val rowLabel: String?,
+    val seatNumber: Int?,
+    val usedAt: Instant,
+)
