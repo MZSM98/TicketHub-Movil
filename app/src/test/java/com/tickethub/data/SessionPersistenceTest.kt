@@ -1,0 +1,141 @@
+package com.tickethub.data
+
+import com.tickethub.data.local.EncryptedSessionStore
+import com.tickethub.data.local.SecretCipher
+import com.tickethub.data.remote.SessionStore
+import com.tickethub.data.remote.TokenHolder
+import com.tickethub.data.remote.Tokens
+import com.tickethub.data.repository.RemoteAuthRepository
+import com.tickethub.data.repository.RemoteTicketRepository
+import java.io.File
+import java.nio.file.Files
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockResponse
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/** Stand-in for the Keystore cipher: reversible, not readable as text, and rejects foreign data. */
+private class FakeCipher : SecretCipher {
+    var broken = false
+    override fun encrypt(plain: ByteArray) = MAGIC + plain.map { (it.toInt() xor 0x5A).toByte() }.toByteArray()
+    override fun decrypt(encrypted: ByteArray): ByteArray {
+        check(!broken) { "key invalidated" }
+        check(encrypted.take(MAGIC.size) == MAGIC.toList()) { "bad data" }
+        return encrypted.drop(MAGIC.size).map { (it.toInt() xor 0x5A).toByte() }.toByteArray()
+    }
+    companion object { val MAGIC = byteArrayOf(7, 7) }
+}
+
+private class MemoryStore(var saved: Tokens? = null) : SessionStore {
+    var saves = 0
+    override fun load() = saved
+    override fun save(tokens: Tokens?) {
+        saves++
+        saved = tokens
+    }
+}
+
+class SessionPersistenceTest {
+    private val dir = Files.createTempDirectory("session").toFile()
+    private val file = File(dir, "session.bin")
+    private val cipher = FakeCipher()
+    private val store = EncryptedSessionStore(file, cipher)
+
+    @After
+    fun tearDown() {
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun `saved session is read back and is not stored in plain text`() {
+        store.save(Tokens("access-1", "refresh-1"))
+
+        assertEquals(Tokens("access-1", "refresh-1"), EncryptedSessionStore(file, cipher).load())
+        assertFalse(file.readBytes().decodeToString().contains("refresh-1"))
+    }
+
+    @Test
+    fun `saving null deletes the file`() {
+        store.save(Tokens("access-1", "refresh-1"))
+        store.save(null)
+
+        assertFalse(file.exists())
+        assertNull(store.load())
+    }
+
+    @Test
+    fun `corrupt file clears the session`() {
+        file.writeText("garbage")
+
+        assertNull(store.load())
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun `cipher failure (for example an invalidated key) clears the session`() {
+        store.save(Tokens("access-1", "refresh-1"))
+        cipher.broken = true
+
+        assertNull(store.load())
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun `holder starts from the saved session and saves every change`() {
+        val memory = MemoryStore(Tokens("access-1", "refresh-1"))
+        val holder = TokenHolder(memory)
+        assertEquals(Tokens("access-1", "refresh-1"), holder.tokens)
+
+        holder.set(Tokens("access-2", "refresh-2"))
+        assertEquals(Tokens("access-2", "refresh-2"), memory.saved)
+
+        assertFalse(holder.compareAndSet(Tokens("x", "y"), null)) // not the current instance
+        assertEquals(Tokens("access-2", "refresh-2"), memory.saved)
+
+        holder.clear()
+        assertNull(memory.saved)
+    }
+
+    @Test
+    fun `logout deletes the saved session`() = runBlocking {
+        val memory = MemoryStore(Tokens("access-1", "refresh-1"))
+        TestServer(memory).use { t ->
+            t.server.enqueue(MockResponse(204))
+
+            RemoteAuthRepository(t.client.create(), t.tokens, t.client.refresher).logout()
+
+            assertNull(memory.saved)
+        }
+    }
+
+    @Test
+    fun `rejected refresh deletes the saved session`() = runBlocking {
+        val memory = MemoryStore(Tokens("access-1", "refresh-1"))
+        TestServer(memory).use { t ->
+            t.server.enqueue(json(401, UNAUTHORIZED))
+            t.server.enqueue(json(401, INVALID_REFRESH))
+
+            expectApiException { RemoteTicketRepository(t.client.create()).myTickets() }
+
+            assertNull(memory.saved)
+        }
+    }
+
+    @Test
+    fun `rotated pair is saved`() = runBlocking {
+        val memory = MemoryStore(Tokens("access-1", "refresh-1"))
+        TestServer(memory).use { t ->
+            t.server.enqueue(json(401, UNAUTHORIZED))
+            t.server.enqueue(json(200, tokenPairJson("access-2", "refresh-2")))
+            t.server.enqueue(json(200, EMPTY_TICKET_PAGE))
+
+            RemoteTicketRepository(t.client.create()).myTickets()
+
+            assertEquals(Tokens("access-2", "refresh-2"), memory.saved)
+        }
+    }
+
+}

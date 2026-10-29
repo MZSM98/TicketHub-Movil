@@ -1,6 +1,7 @@
 package com.tickethub.di
 
 import com.tickethub.data.remote.ApiClient
+import com.tickethub.data.remote.SessionStore
 import com.tickethub.data.remote.TokenHolder
 import com.tickethub.data.repository.RemoteAuthRepository
 import com.tickethub.data.repository.RemoteEventRepository
@@ -15,10 +16,10 @@ import com.tickethub.domain.repository.TicketRepository
 
 /**
  * Manual dependency wiring, created once by TicketHubApplication. Screens only see the
- * domain interfaces exposed here.
+ * domain interfaces exposed here. [sessionStore] keeps the session across restarts.
  */
-class AppContainer(baseUrl: String) {
-    private val client = ApiClient(baseUrl, TokenHolder())
+class AppContainer(baseUrl: String, sessionStore: SessionStore? = null) {
+    private val client = ApiClient(baseUrl, TokenHolder(sessionStore))
 
     val authRepository: AuthRepository by lazy { RemoteAuthRepository(client.create(), client.tokens, client.refresher) }
     val eventRepository: EventRepository by lazy { RemoteEventRepository(client.create(), client.create()) }

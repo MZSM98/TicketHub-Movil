@@ -45,10 +45,11 @@ class RemoteAuthRepository(
         return apiCall { api.register(RegisterBuyerRequestDto(name, email, password)) }.toDomain()
     }
 
-    override suspend fun login(email: String, password: String) = apiCall {
-        val response = api.login(LoginRequestDto(email, password))
-        tokens.set(Tokens(response.accessToken, response.refreshToken))
-        response.user.toDomain()
+    override suspend fun login(email: String, password: String): User {
+        val response = apiCall { api.login(LoginRequestDto(email, password)) }
+        // Saving the session encrypts it with the Keystore and writes a file: keep it off the main thread.
+        withContext(Dispatchers.IO) { tokens.set(Tokens(response.accessToken, response.refreshToken)) }
+        return response.user.toDomain()
     }
 
     override suspend fun refresh() = refreshSession(stale = null)

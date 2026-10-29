@@ -1,6 +1,7 @@
 package com.tickethub.data
 
 import com.tickethub.data.remote.ApiClient
+import com.tickethub.data.remote.SessionStore
 import com.tickethub.data.remote.TokenHolder
 import com.tickethub.domain.model.ApiException
 import mockwebserver3.MockResponse
@@ -9,9 +10,9 @@ import okhttp3.Headers.Companion.headersOf
 import org.junit.Assert.fail
 
 /** MockWebServer + ApiClient pointed at it, for tests that need real HTTP. */
-class TestServer : AutoCloseable {
+class TestServer(store: SessionStore? = null) : AutoCloseable {
     val server = MockWebServer().apply { start() }
-    val tokens = TokenHolder()
+    val tokens = TokenHolder(store)
     val client = ApiClient(server.url("/api/v1/").toString(), tokens)
 
     override fun close() = server.close()
