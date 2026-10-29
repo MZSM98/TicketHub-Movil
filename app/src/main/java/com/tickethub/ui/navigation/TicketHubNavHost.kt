@@ -8,6 +8,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.tickethub.TicketHubApplication
 import com.tickethub.ui.auth.LoginScreen
+import com.tickethub.ui.auth.RegisterScreen
 import com.tickethub.ui.home.HomeScreen
 import kotlinx.serialization.Serializable
 
@@ -17,6 +18,9 @@ object HomeRoute
 
 @Serializable
 object LoginRoute
+
+@Serializable
+object RegisterRoute
 
 @Composable
 fun TicketHubNavHost() {
@@ -28,7 +32,8 @@ fun TicketHubNavHost() {
         navController.navigate(HomeRoute) { popUpTo(LoginRoute) { inclusive = true } }
     }
     NavHost(navController = navController, startDestination = start) {
-        composable<LoginRoute> { LoginScreen(onLoggedIn = goHome) }
+        composable<LoginRoute> { LoginScreen(onLoggedIn = goHome, onRegister = { navController.navigate(RegisterRoute) }) }
+        composable<RegisterRoute> { RegisterScreen(onLoggedIn = goHome, onBackToLogin = { navController.popBackStack() }) }
         composable<HomeRoute> { HomeScreen() }
     }
 }

@@ -13,6 +13,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
@@ -27,7 +28,7 @@ import com.tickethub.TicketHubApplication
 import com.tickethub.ui.theme.TicketHubTheme
 
 @Composable
-fun LoginScreen(onLoggedIn: () -> Unit) {
+fun LoginScreen(onLoggedIn: () -> Unit, onRegister: () -> Unit) {
     val app = LocalContext.current.applicationContext as TicketHubApplication
     val viewModel = viewModel { LoginViewModel(app.container.authRepository) }
     val state = viewModel.state
@@ -38,6 +39,7 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
         onPasswordChange = viewModel::onPasswordChange,
         onTogglePasswordVisible = viewModel::onTogglePasswordVisible,
         onSubmit = viewModel::onSubmit,
+        onRegister = onRegister,
     )
 }
 
@@ -48,6 +50,7 @@ fun LoginContent(
     onPasswordChange: (String) -> Unit,
     onTogglePasswordVisible: () -> Unit,
     onSubmit: () -> Unit,
+    onRegister: () -> Unit,
 ) {
     Scaffold { innerPadding ->
         Column(
@@ -69,6 +72,9 @@ fun LoginContent(
                 if (state.loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 else Text(stringResource(R.string.login_submit))
             }
+            TextButton(onClick = onRegister, enabled = !state.loading, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.login_go_register))
+            }
         }
     }
 }
@@ -77,7 +83,7 @@ fun LoginContent(
 @Composable
 private fun LoginPreview() {
     TicketHubTheme {
-        LoginContent(LoginUiState(email = "ana.lopez@example.com"), {}, {}, {}, {})
+        LoginContent(LoginUiState(email = "ana.lopez@example.com"), {}, {}, {}, {}, {})
     }
 }
 
@@ -87,7 +93,7 @@ private fun LoginErrorPreview() {
     TicketHubTheme {
         LoginContent(
             LoginUiState(email = "ana", emailError = R.string.error_email_invalid, error = UiText.Res(R.string.error_invalid_credentials)),
-            {}, {}, {}, {},
+            {}, {}, {}, {}, {},
         )
     }
 }

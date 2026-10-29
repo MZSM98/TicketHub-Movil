@@ -3,17 +3,27 @@
 
     <string name="login_title">Iniciar sesión</string>
     <string name="login_submit">Entrar</string>
+    <string name="login_go_register">¿No tienes cuenta? Regístrate</string>
+    <string name="register_title">Crear cuenta</string>
+    <string name="register_submit">Registrarme</string>
+    <string name="register_go_login">Ya tengo cuenta</string>
 
+    <string name="field_name">Nombre</string>
     <string name="field_email">Correo electrónico</string>
     <string name="field_password">Contraseña</string>
     <string name="password_show">Mostrar</string>
     <string name="password_hide">Ocultar</string>
+    <string name="password_rules">Mínimo 8 caracteres y máximo 72 bytes (los acentos y la ñ cuentan como 2)</string>
 
     <string name="error_required">Campo obligatorio</string>
     <string name="error_email_invalid">Correo no válido</string>
+    <string name="error_name_too_long">Máximo 120 caracteres</string>
+    <string name="error_password_too_short">La contraseña debe tener al menos 8 caracteres</string>
+    <string name="error_password_too_long">La contraseña no puede pasar de 72 bytes; los acentos y la ñ cuentan como 2</string>
     <string name="error_invalid_credentials">Credenciales inválidas</string>
     <string name="error_account_suspended">Su cuenta está suspendida, contacte al administrador</string>
     <string name="error_email_taken">El correo ya está registrado</string>
     <string name="error_network">No se pudo conectar con el servidor. Revisa tu conexión.</string>
     <string name="error_role_not_supported">Esta app es para compradores y personal de evento. Usa la aplicación de escritorio.</string>
+    <string name="account_created_login_failed">Tu cuenta se creó, pero no se pudo iniciar sesión. Vuelve e inicia sesión.</string>
 </resources>
