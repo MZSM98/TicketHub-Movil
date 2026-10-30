@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tickethub.domain.model.ApiException
 import com.tickethub.domain.model.ReservationRequestItem
+import com.tickethub.domain.model.Seat
+import com.tickethub.domain.model.SeatRow
 import com.tickethub.domain.model.SeatStatus
 import com.tickethub.domain.model.ZoneAvailability
 import com.tickethub.domain.model.ZoneType
@@ -120,10 +122,7 @@ class SelectTicketsViewModel(
     private suspend fun items(zone: ZoneAvailability, quantity: Int): List<ReservationRequestItem> =
         when (zone.type) {
             ZoneType.GENERAL -> listOf(ReservationRequestItem.GeneralPlaces(zone.id, quantity))
-            ZoneType.NUMBERED -> events.getSeatMap(zone.id).rows
-                .flatMap { it.seats }
-                .filter { it.status == SeatStatus.AVAILABLE }
-                .take(quantity)
+            ZoneType.NUMBERED -> pickSeats(events.getSeatMap(zone.id).rows, quantity)
                 .map { ReservationRequestItem.NumberedSeat(it.id) }
                 .also { seats ->
                     // The seat map is newer than the availability counts: not enough free seats left.
@@ -152,3 +151,23 @@ class SelectTicketsViewModel(
 
 private fun ApiException.activeReservationId(): Long? =
     if (code == "ACTIVE_RESERVATION_EXISTS") detailLong("reservationId") else null
+
+/**
+ * [quantity] AVAILABLE seats with contiguous `seatNumber`s in one row: the first such block, rows in
+ * the order the API sends them and seats by number. Fewer than [quantity] seats if not enough are free.
+ */
+internal fun pickSeats(rows: List<SeatRow>, quantity: Int): List<Seat> {
+    for (row in rows) {
+        var block = emptyList<Seat>()
+        for (seat in row.seats.sortedBy { it.seatNumber }) {
+            block = when {
+                seat.status != SeatStatus.AVAILABLE -> emptyList()
+                block.isNotEmpty() && seat.seatNumber == block.last().seatNumber + 1 -> block + seat
+                else -> listOf(seat)
+            }
+            if (block.size == quantity) return block
+        }
+    }
+    // TODO: no block together; the rule for this case is pending the user's approval. For now, as before.
+    return rows.flatMap { it.seats }.filter { it.status == SeatStatus.AVAILABLE }.take(quantity)
+}
