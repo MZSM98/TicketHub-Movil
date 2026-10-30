@@ -11,6 +11,7 @@ internal val previewReservation = Reservation(
     id = 5001,
     eventId = 12,
     status = ReservationStatus.ACTIVE,
+    purchaseId = null,
     expiresAt = Instant.parse("2026-10-26T15:50:00Z"),
     secondsRemaining = 600,
     total = BigDecimal("5000.00"),

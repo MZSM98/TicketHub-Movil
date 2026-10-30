@@ -65,7 +65,7 @@ class ContractJsonTest {
     fun `reservation 201 example from inventory yaml keeps money exact`() {
         // POST /reservations 201 example (inventory.yaml): two VIP seats of 2500.00 each.
         val body = """
-            {"id":5001,"userId":101,"eventId":12,"status":"ACTIVE","createdAt":"2026-10-26T15:40:00Z",
+            {"id":5001,"userId":101,"eventId":12,"status":"ACTIVE","purchaseId":null,"createdAt":"2026-10-26T15:40:00Z",
              "expiresAt":"2026-10-26T15:50:00Z","secondsRemaining":600,"total":"5000.00","currency":"MXN",
              "items":[{"zoneId":31,"zoneName":"VIP","seatId":9002,"rowLabel":"A","seatNumber":2,"quantity":1,"unitPrice":"2500.00"},
                       {"zoneId":31,"zoneName":"VIP","seatId":9004,"rowLabel":"A","seatNumber":4,"quantity":1,"unitPrice":"2500.00"}]}
@@ -78,6 +78,7 @@ class ContractJsonTest {
         val sum = reservation.items.fold(BigDecimal.ZERO) { acc, item -> acc + item.unitPrice * item.quantity.toBigDecimal() }
         assertEquals(reservation.total, sum)
         assertEquals(Instant.parse("2026-10-26T15:50:00Z"), reservation.expiresAt)
+        assertEquals(null, reservation.purchaseId)
         assertEquals(listOf(9002L, 9004L), reservation.items.map { it.seatId })
     }
 
@@ -135,5 +136,17 @@ class ContractJsonTest {
         assertNull(ticket.seatNumber)
         assertNull(ticket.usedAt)
         assertEquals("General", ticket.zoneName)
+    }
+
+    @Test
+    fun `confirmed reservation carries its purchaseId and a missing field is null`() {
+        val body = """
+            {"id":5001,"userId":101,"eventId":12,"status":"CONFIRMED","purchaseId":8001,"createdAt":"2026-10-26T15:40:00Z",
+             "expiresAt":"2026-10-26T15:50:00Z","secondsRemaining":0,"total":"2500.00","currency":"MXN",
+             "items":[{"zoneId":31,"zoneName":"VIP","seatId":9002,"rowLabel":"A","seatNumber":2,"quantity":1,"unitPrice":"2500.00"}]}
+        """.trimIndent()
+        assertEquals(8001L, json.decodeFromString<ReservationDto>(body).toDomain().purchaseId)
+        val old = body.replace(""""purchaseId":8001,""", "")
+        assertEquals(null, json.decodeFromString<ReservationDto>(old).toDomain().purchaseId)
     }
 }

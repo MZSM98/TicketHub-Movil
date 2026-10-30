@@ -93,6 +93,8 @@ data class Reservation(
     val id: Long,
     val eventId: Long,
     val status: ReservationStatus,
+    /** The purchase that paid it: set while CONFIRMED, null otherwise. */
+    val purchaseId: Long?,
     val expiresAt: Instant,
     /** Server-computed, so the countdown does not depend on the device clock. */
     val secondsRemaining: Int,

@@ -70,6 +70,8 @@ data class ReservationDto(
     val userId: Long,
     val eventId: Long,
     val status: ReservationStatus,
+    /** inventory.yaml (TicketHub-API main): the purchase while CONFIRMED, null otherwise. */
+    val purchaseId: Long? = null,
     val createdAt: String,
     val expiresAt: String,
     val secondsRemaining: Int,

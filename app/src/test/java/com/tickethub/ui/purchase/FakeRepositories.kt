@@ -43,10 +43,12 @@ fun reservation(
     id: Long = 5001,
     status: ReservationStatus = ReservationStatus.ACTIVE,
     secondsRemaining: Int = 600,
+    purchaseId: Long? = null,
 ) = Reservation(
     id = id,
     eventId = 12,
     status = status,
+    purchaseId = purchaseId,
     expiresAt = Instant.parse("2026-10-26T15:50:00Z"),
     secondsRemaining = secondsRemaining,
     total = BigDecimal("1800.00"),

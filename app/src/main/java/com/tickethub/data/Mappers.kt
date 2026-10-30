@@ -77,6 +77,7 @@ fun ReservationDto.toDomain() = Reservation(
     id = id,
     eventId = eventId,
     status = status,
+    purchaseId = purchaseId,
     expiresAt = expiresAt.toInstant(),
     secondsRemaining = secondsRemaining,
     total = total.toMoney(),
