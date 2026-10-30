@@ -115,6 +115,51 @@ class SelectTicketsViewModelTest {
         assertEquals(1, vm.state.quantity)
     }
 
+    private val taken = ApiException(409, "SEAT_UNAVAILABLE", "Asiento ya no disponible")
+
+    private fun map(vararg free: Int) = SeatMap(31, 12, "VIP", BigDecimal("2500.00"), Currency.MXN, listOf(
+        SeatRow("A", (1..5).map { Seat(9000L + it, it, if (it in free) SeatStatus.AVAILABLE else SeatStatus.SOLD) }),
+    ))
+
+    @Test
+    fun `a seat taken after Continuar picks again and reserves seats now together`() {
+        val vm = askedApart()
+        events.seatMap = { map(4, 5) }
+        var calls = 0
+        reservations.create = { if (calls++ == 0) throw taken else reservation() }
+        vm.onAcceptSeatsApart()
+        assertEquals(listOf(NumberedSeat(9004), NumberedSeat(9005)), reservations.created.last())
+        assertEquals(2, reservations.created.size)
+        assertEquals(5001L, vm.state.reservedId)
+    }
+
+    @Test
+    fun `a seat taken after Continuar asks again when the new seats are apart`() {
+        val vm = askedApart()
+        events.seatMap = { map(1, 5) }
+        reservations.create = { throw taken }
+        vm.onAcceptSeatsApart()
+        assertEquals(1, reservations.created.size)
+        assertEquals(SeatsApart(2, listOf(NumberedSeat(9001), NumberedSeat(9005)), retried = true), vm.state.seatsApart)
+        assertNull(vm.state.error)
+        // Accepting again does not retry by itself any more.
+        vm.onAcceptSeatsApart()
+        assertEquals(2, reservations.created.size)
+        assertEquals(UiText.Res(R.string.error_seat_unavailable), vm.state.error)
+    }
+
+    @Test
+    fun `a second SEAT_UNAVAILABLE shows the error without more retries`() {
+        val vm = askedApart()
+        events.seatMap = { map(4, 5) }
+        reservations.create = { throw taken }
+        vm.onAcceptSeatsApart()
+        assertEquals(2, reservations.created.size)
+        assertEquals(UiText.Res(R.string.error_seat_unavailable), vm.state.error)
+        assertNull(vm.state.seatsApart)
+        assertFalse(vm.state.submitting)
+    }
+
     @Test
     fun `active reservation can be resumed`() {
         reservations.create = { throw ApiException(409, "ACTIVE_RESERVATION_EXISTS", "x", mapOf("reservationId" to 4990L)) }

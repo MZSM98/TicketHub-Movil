@@ -44,7 +44,8 @@ data class SelectTicketsUiState(
     val canReserve: Boolean get() = zone != null && quantity in 1..maxQuantity && !submitting && seatsApart == null
 }
 
-data class SeatsApart(val quantity: Int, val items: List<ReservationRequestItem>)
+/** [retried]: these seats already come from the one automatic retry after SEAT_UNAVAILABLE. */
+data class SeatsApart(val quantity: Int, val items: List<ReservationRequestItem>, val retried: Boolean = false)
 
 /**
  * One zone and a quantity per reservation. NUMBERED zones take seats from the seat map
@@ -83,27 +84,35 @@ class SelectTicketsViewModel(
             reserve {
                 when (zone.type) {
                     ZoneType.GENERAL -> listOf(ReservationRequestItem.GeneralPlaces(zone.id, quantity))
-                    ZoneType.NUMBERED -> {
-                        val pick = pickSeats(events.getSeatMap(zone.id).rows, quantity)
-                        // The seat map is newer than the availability counts: not enough free seats left.
-                        if (pick.seats.size < quantity) throw ApiException(null, "SEAT_UNAVAILABLE", "Asiento ya no disponible")
-                        val items = pick.seats.map { ReservationRequestItem.NumberedSeat(it.id) }
-                        if (!pick.together) {
-                            state = state.copy(submitting = false, seatsApart = SeatsApart(quantity, items))
-                            return@reserve null
-                        }
-                        items
-                    }
+                    ZoneType.NUMBERED -> pickNumbered(zone, quantity, retried = false)
                 }
             }
         }
     }
 
-    /** "Continuar": reserve the seats that are not together. */
+    /**
+     * "Continuar": reserve the seats that are not together. If one was taken meanwhile
+     * (SEAT_UNAVAILABLE), read the seat map and pick again once: seats together are reserved
+     * directly, seats apart ask again; a second SEAT_UNAVAILABLE shows the error.
+     */
     fun onAcceptSeatsApart() {
         val apart = state.seatsApart ?: return
+        val zone = state.zone
         state = state.copy(seatsApart = null, submitting = true, error = null)
-        viewModelScope.launch(context) { reserve { apart.items } }
+        val retry: (suspend () -> List<ReservationRequestItem>?)? =
+            if (zone != null && !apart.retried) ({ pickNumbered(zone, apart.quantity, retried = true) }) else null
+        viewModelScope.launch(context) { reserve(retry) { apart.items } }
+    }
+
+    /** Seats from `GET /zones/{id}/seats`; null after asking the buyer about seats apart. */
+    private suspend fun pickNumbered(zone: ZoneAvailability, quantity: Int, retried: Boolean): List<ReservationRequestItem>? {
+        val pick = pickSeats(events.getSeatMap(zone.id).rows, quantity)
+        // The seat map is newer than the availability counts: not enough free seats left.
+        if (pick.seats.size < quantity) throw ApiException(null, "SEAT_UNAVAILABLE", "Asiento ya no disponible")
+        val items = pick.seats.map { ReservationRequestItem.NumberedSeat(it.id) }
+        if (pick.together) return items
+        state = state.copy(submitting = false, seatsApart = SeatsApart(quantity, items, retried))
+        return null
     }
 
     /** "Elegir otra cantidad": back to the selection, nothing reserved. */
@@ -111,18 +120,28 @@ class SelectTicketsViewModel(
         state = state.copy(seatsApart = null)
     }
 
-    /** [items] returns null when it already stopped (the buyer has to decide first). */
-    private suspend fun reserve(items: suspend () -> List<ReservationRequestItem>?) {
-        state = try {
+    /**
+     * [items] returns null when it already stopped (the buyer has to decide first). On
+     * SEAT_UNAVAILABLE, [retry] (if any) gives the items for one more try.
+     */
+    private suspend fun reserve(
+        retry: (suspend () -> List<ReservationRequestItem>?)? = null,
+        items: suspend () -> List<ReservationRequestItem>?,
+    ) {
+        val error = try {
             val request = items() ?: return
             val reservation = reservations.createReservation(eventId, request)
-            state.copy(submitting = false, reservedId = reservation.id)
+            state = state.copy(submitting = false, reservedId = reservation.id)
+            return
         } catch (e: ApiException) {
-            if (e.code == "SEAT_UNAVAILABLE" || e.code == "ZONE_CAPACITY_EXCEEDED") loadZones()
-            state.copy(submitting = false, error = e.toPurchaseText(), activeReservationId = e.activeReservationId())
+            e
         } catch (e: IOException) {
-            state.copy(submitting = false, error = e.toPurchaseText())
+            state = state.copy(submitting = false, error = e.toPurchaseText())
+            return
         }
+        if (error.code == "SEAT_UNAVAILABLE" && retry != null) return reserve(retry = null, items = retry)
+        if (error.code == "SEAT_UNAVAILABLE" || error.code == "ZONE_CAPACITY_EXCEEDED") loadZones()
+        state = state.copy(submitting = false, error = error.toPurchaseText(), activeReservationId = error.activeReservationId())
     }
 
     /** Continue with the reservation the server already holds for this buyer. */
