@@ -16,6 +16,8 @@ import com.tickethub.ui.auth.UiText
 import com.tickethub.ui.events.FakeEventRepository
 import java.io.IOException
 import java.math.BigDecimal
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -220,5 +222,40 @@ class SelectTicketsViewModelTest {
         reservations.create = { throw IOException() }
         vm.onReserve()
         assertEquals(UiText.Res(R.string.error_network), vm.state.error)
+    }
+
+    /** Holds dispatched work until [runAll], so a test can act while seats are being picked. */
+    private class QueueDispatcher : CoroutineDispatcher() {
+        private val tasks = ArrayDeque<Runnable>()
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            tasks += block
+        }
+        fun runAll() {
+            while (tasks.isNotEmpty()) tasks.removeFirst().run()
+        }
+    }
+
+    @Test
+    fun `zone and quantity are locked while seats are being picked`() {
+        events.seatMap = {
+            SeatMap(31, 12, "VIP", BigDecimal("2500.00"), Currency.MXN, listOf(
+                SeatRow("A", listOf(Seat(9001, 1, SeatStatus.AVAILABLE), Seat(9002, 2, SeatStatus.AVAILABLE), Seat(9003, 3, SeatStatus.AVAILABLE))),
+            ))
+        }
+        val compute = QueueDispatcher()
+        val vm = SelectTicketsViewModel(12, events, reservations, Dispatchers.Unconfined, compute)
+        vm.onZoneSelected(31)
+        vm.onQuantityChange(2)
+        vm.onReserve()
+        assertTrue(vm.state.submitting)
+        assertTrue(reservations.created.isEmpty())
+        vm.onZoneSelected(32)
+        vm.onQuantityChange(3)
+        assertEquals(31L, vm.state.zoneId)
+        assertEquals(2, vm.state.quantity)
+        compute.runAll()
+        assertEquals(listOf(NumberedSeat(9001), NumberedSeat(9002)), reservations.created.single())
+        assertEquals(31L, vm.state.zoneId)
+        assertEquals(2, vm.state.quantity)
     }
 }

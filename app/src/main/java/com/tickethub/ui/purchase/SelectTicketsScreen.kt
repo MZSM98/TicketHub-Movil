@@ -94,7 +94,7 @@ private fun SelectTicketsContent(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    zones.value.forEach { zone -> ZoneOption(zone, selected = zone.id == state.zoneId) { onZone(zone.id) } }
+                    zones.value.forEach { zone -> ZoneOption(zone, selected = zone.id == state.zoneId, enabled = !state.submitting) { onZone(zone.id) } }
                     if (state.zone != null) QuantityPicker(state, onQuantity)
                     state.error?.let { Text(it.asString(), color = MaterialTheme.colorScheme.error) }
                     Button(onClick = onReserve, enabled = state.canReserve, modifier = Modifier.fillMaxWidth()) {
@@ -124,12 +124,12 @@ private fun SelectTicketsContent(
 }
 
 @Composable
-private fun ZoneOption(zone: ZoneAvailability, selected: Boolean, onClick: () -> Unit) {
+private fun ZoneOption(zone: ZoneAvailability, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().selectable(selected = selected, onClick = onClick).padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().selectable(selected = selected, enabled = enabled, onClick = onClick).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RadioButton(selected = selected, onClick = null)
+        RadioButton(selected = selected, onClick = null, enabled = enabled)
         Column(Modifier.padding(start = 8.dp)) {
             Text("${zone.name} · ${formatPrice(zone.price, zone.currency)}", style = MaterialTheme.typography.titleSmall)
             Text(stringResource(R.string.zone_available, zone.available, zone.capacity), style = MaterialTheme.typography.bodySmall)
@@ -141,9 +141,9 @@ private fun ZoneOption(zone: ZoneAvailability, selected: Boolean, onClick: () ->
 private fun QuantityPicker(state: SelectTicketsUiState, onQuantity: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.select_quantity))
-        OutlinedButton(onClick = { onQuantity(state.quantity - 1) }, enabled = state.quantity > 1) { Text("−") }
+        OutlinedButton(onClick = { onQuantity(state.quantity - 1) }, enabled = !state.submitting && state.quantity > 1) { Text("−") }
         Text(state.quantity.toString(), style = MaterialTheme.typography.titleMedium)
-        OutlinedButton(onClick = { onQuantity(state.quantity + 1) }, enabled = state.quantity < state.maxQuantity) { Text("+") }
+        OutlinedButton(onClick = { onQuantity(state.quantity + 1) }, enabled = !state.submitting && state.quantity < state.maxQuantity) { Text("+") }
     }
     Text(stringResource(R.string.select_max, state.maxQuantity), style = MaterialTheme.typography.bodySmall)
 }

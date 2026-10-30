@@ -72,11 +72,14 @@ class SelectTicketsViewModel(
 
     fun onRetryZones() = loadZones()
 
+    /** Zone and quantity are locked while a reservation is in progress (seats already being picked). */
     fun onZoneSelected(zoneId: Long) {
+        if (state.submitting) return
         state = state.copy(zoneId = zoneId, quantity = 1, error = null)
     }
 
     fun onQuantityChange(quantity: Int) {
+        if (state.submitting) return
         state = state.copy(quantity = quantity.coerceIn(1, maxOf(1, state.maxQuantity)), error = null)
     }
 
