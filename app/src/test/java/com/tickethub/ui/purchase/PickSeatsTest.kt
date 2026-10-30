@@ -66,8 +66,8 @@ class PickSeatsTest {
     fun `shortest run of rows wins and the last row gives its closest seats`() {
         // Rows A+B+C reach 4 only with three rows; C+D reach it with two.
         val rows = listOf(row(0, "1 x"), row(1, "x 2"), row(2, "1 x 3"), row(3, "1 x x 4 5"))
-        // C: 201, 203; D needs 2 more, closest pair is 4-5.
-        assertEquals(listOf(201L, 203L, 304L, 305L), ids(pick(rows, 4)))
+        // C+D in 3 blocks (C3, D1, D4-5) beats C1, C3, D4-5 (4 blocks).
+        assertEquals(listOf(203L, 301L, 304L, 305L), ids(pick(rows, 4)))
     }
 
     @Test
@@ -127,14 +127,15 @@ class PickSeatsTest {
     }
 
     @Test
-    fun `a block that is too long is cut to line up with the other row`() {
+    fun `equal scores across rows go to the lowest center`() {
         fun wide(index: Int, free: IntRange) = SeatRow(
             ('A' + index).toString(),
             (1..20).map { Seat(index * 100L + it, it, if (it in free) SeatStatus.AVAILABLE else SeatStatus.SOLD) },
         )
-        // A gives 9-11; of B's 1-3 only one seat is needed: B3, the one closest to them.
+        // A9-11 + B3 and A9 + B1-3 score the same (2 blocks, alignment 14, spread 2); the tie goes
+        // to the lowest center in the last row.
         val pick = pickSeats(listOf(wide(0, 9..11), wide(1, 1..3)), 4)
-        assertEquals(listOf(9L, 10L, 11L, 103L), ids(pick.seats))
+        assertEquals(listOf(9L, 101L, 102L, 103L), ids(pick.seats))
     }
 
     @Test
@@ -147,5 +148,84 @@ class PickSeatsTest {
         // Rows E-G: 10, 13, 18 (8 and 8). The adjacent sum prefers E-G.
         val rows = listOf(one(0, 10), one(1, 16), one(2, 10), one(3, null), one(4, 10), one(5, 13), one(6, 18))
         assertEquals(listOf(410L, 513L, 618L), ids(pickSeats(rows, 3).seats))
+    }
+
+    @Test
+    fun `every row of the run gives a seat - fewer blocks win`() {
+        val rows = listOf(row(0, "x x 3"), row(1, "1 x 3"), row(2, "x x 3"), row(3, "1 2 3"))
+        val pick = pickSeats(rows, 5)
+        assertEquals(listOf(103L, 203L, 301L, 302L, 303L), ids(pick.seats))
+    }
+
+    @Test
+    fun `the last row lines up with the others`() {
+        val pick = pickSeats(listOf(row(0, "1 2 3"), row(1, "x 2 x"), row(2, "1 2 x")), 5)
+        assertEquals(listOf(1L, 2L, 3L, 102L, 202L), ids(pick.seats))
+    }
+
+    @Test
+    fun `pickSeats scores the same as a brute force search on random small maps`() {
+        val random = java.util.Random(20261029)
+        repeat(4000) { case ->
+            val rows = (0 until 1 + random.nextInt(5)).map { r ->
+                SeatRow(('A' + r).toString(), (1..1 + random.nextInt(6)).map { n ->
+                    Seat(r * 100L + n, n, if (random.nextInt(100) < 55) SeatStatus.AVAILABLE else SeatStatus.SOLD)
+                })
+            }
+            val n = 1 + random.nextInt(5)
+            val free = rows.sumOf { row -> row.seats.count { it.status == SeatStatus.AVAILABLE } }
+            if (free < n) return@repeat
+            val expected = bruteForce(rows, n)
+            val pick = pickSeats(rows, n)
+            assertEquals("case $case n=$n ${rows.map { r -> r.seats.joinToString("") { if (it.status == SeatStatus.AVAILABLE) "o" else "x" } }}", n, pick.seats.size)
+            if (expected == null) return@repeat // fallback: no run of rows reaches n
+            assertEquals("case $case n=$n ${rows.map { r -> r.seats.joinToString("") { if (it.status == SeatStatus.AVAILABLE) "o" else "x" } }}", expected, score(pick.seats))
+            assertEquals(expected[0] == 1, pick.together)
+        }
+    }
+
+    /** (blocks, rows, alignment, spread) with the same definitions as pickSeats; rows from id / 100. */
+    private fun score(seats: List<Seat>): List<Int> {
+        val byRow = seats.groupBy { (it.id / 100).toInt() }.toSortedMap()
+        val blocks = byRow.values.sumOf { row -> val nums = row.map { it.seatNumber }.sorted(); 1 + nums.zipWithNext().count { (a, b) -> b != a + 1 } }
+        val centers = byRow.values.map { row -> row.minOf { it.seatNumber } + row.maxOf { it.seatNumber } }
+        val spread = byRow.values.sumOf { row -> row.maxOf { it.seatNumber } - row.minOf { it.seatNumber } }
+        return listOf(blocks, byRow.size, centers.zipWithNext { a, b -> kotlin.math.abs(a - b) }.sum(), spread)
+    }
+
+    private fun bruteForce(rows: List<SeatRow>, n: Int): List<Int>? {
+        var best: List<Int>? = null
+        val cmp = Comparator<List<Int>> { a, b -> a.indices.firstOrNull { a[it] != b[it] }?.let { a[it].compareTo(b[it]) } ?: 0 }
+        for (first in rows.indices) for (last in first until minOf(rows.size, first + n)) {
+            // Every row of the run gives a seat: only runs that use all their rows count.
+            fun dfsAll(r: Int, left: Int, chosen: List<Seat>) {
+                if (r > last) { if (left == 0) { val s = score(chosen); if (best == null || cmp.compare(s, best) < 0) best = s }; return }
+                val free = rows[r].seats.filter { it.status == SeatStatus.AVAILABLE }
+                for (mask in 1 until (1 shl free.size)) {
+                    if (Integer.bitCount(mask) > left) continue
+                    dfsAll(r + 1, left - Integer.bitCount(mask), chosen + free.filterIndexed { i, _ -> mask shr i and 1 == 1 })
+                }
+            }
+            dfsAll(first, n, emptyList())
+        }
+        return best
+    }
+
+    @Test
+    fun `timing on 50 rows of 30 seats`() {
+        val random = java.util.Random(7)
+        fun map(free: (Int, Int) -> Boolean) = (0 until 50).map { r ->
+            SeatRow("R$r", (1..30).map { n -> Seat(r * 100L + n, n, if (free(r, n)) SeatStatus.AVAILABLE else SeatStatus.SOLD) })
+        }
+        val maps = mapOf(
+            "alternating" to map { r, n -> (n + r) % 2 == 0 },
+            "random" to map { _, _ -> random.nextInt(100) < 40 },
+            "sparse" to map { r, n -> (n * 7 + r * 3) % 11 == 0 },
+        )
+        repeat(20) { maps.values.forEach { pickSeats(it, 10) } } // JIT warm-up
+        maps.forEach { (name, rows) ->
+            val times = (1..20).map { val t = System.nanoTime(); pickSeats(rows, 10); (System.nanoTime() - t) / 1e6 }
+            println("TIMING $name N=10: avg %.2f ms, max %.2f ms".format(times.average(), times.max()))
+        }
     }
 }
