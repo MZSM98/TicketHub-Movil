@@ -22,6 +22,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** `MAX_TICKETS_PER_RESERVATION` default in inventory.yaml. */
 const val MAX_TICKETS = 10
@@ -59,6 +60,8 @@ class SelectTicketsViewModel(
     private val events: EventRepository,
     private val reservations: ReservationRepository,
     private val context: CoroutineContext = Dispatchers.Main.immediate,
+    /** Where [pickSeats] runs: a large seat map takes long enough to block the main thread. */
+    private val compute: CoroutineContext = Dispatchers.Default,
 ) : ViewModel() {
     var state by mutableStateOf(SelectTicketsUiState())
         private set
@@ -108,7 +111,8 @@ class SelectTicketsViewModel(
 
     /** Seats from `GET /zones/{id}/seats`; null after asking the buyer about seats apart. */
     private suspend fun pickNumbered(zone: ZoneAvailability, quantity: Int, retried: Boolean): List<ReservationRequestItem>? {
-        val pick = pickSeats(events.getSeatMap(zone.id).rows, quantity)
+        val rows = events.getSeatMap(zone.id).rows
+        val pick = withContext(compute) { pickSeats(rows, quantity) }
         // The seat map is newer than the availability counts: not enough free seats left.
         if (pick.seats.size < quantity) throw ApiException(null, "SEAT_UNAVAILABLE", "Asiento ya no disponible")
         val items = pick.seats.map { ReservationRequestItem.NumberedSeat(it.id) }

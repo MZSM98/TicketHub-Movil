@@ -29,7 +29,7 @@ class SelectTicketsViewModelTest {
     private val soldOut = general.copy(id = 33, available = 0, soldOut = true)
     private val events = FakeEventRepository().apply { availability = { EventAvailability(12, false, listOf(vip, general, soldOut)) } }
     private val reservations = FakeReservationRepository()
-    private fun viewModel() = SelectTicketsViewModel(12, events, reservations, Dispatchers.Unconfined)
+    private fun viewModel() = SelectTicketsViewModel(12, events, reservations, Dispatchers.Unconfined, Dispatchers.Unconfined)
 
     @Test
     fun `general zone reserves zoneId and quantity`() {
