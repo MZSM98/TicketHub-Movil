@@ -34,6 +34,9 @@ class FakePurchaseRepository : PurchaseRepository {
 
     override suspend fun purchase(reservationId: Long, paymentMethodToken: String) = pay(paymentMethodToken.also { tokens += it })
     override suspend fun myPurchases(page: Int, pageSize: Int): Page<Purchase> = error("not used")
+    val fetched = mutableListOf<Long>()
+    var get: suspend (Long) -> Purchase = { paid().purchase.copy(id = it) }
+    override suspend fun getPurchase(purchaseId: Long) = get(purchaseId.also { fetched += it })
 }
 
 fun reservation(

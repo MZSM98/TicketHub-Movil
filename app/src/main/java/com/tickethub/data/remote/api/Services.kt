@@ -128,6 +128,10 @@ interface PurchaseService {
         @Query("page") page: Int? = null,
         @Query("pageSize") pageSize: Int? = null,
     ): PageDto<PurchaseDto>
+
+    @RequiresAuth
+    @GET("purchases/{purchaseId}")
+    suspend fun getPurchase(@Path("purchaseId") purchaseId: Long): PurchaseDto
 }
 
 /** ticket.yaml */

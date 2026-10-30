@@ -106,11 +106,28 @@ class CheckoutViewModel(
                 val result = purchases.purchase(reservation.id, card.token)
                 state.copy(paying = false, confirmation = confirmation(reservation, result.purchase.id, result.purchase.total, result.purchase.createdAt))
             } catch (e: ApiException) {
-                paymentFailed(e)
+                if (e.code == "RESERVATION_ALREADY_PAID") alreadyPaid(reservation, e) else paymentFailed(e)
             } catch (e: IOException) {
                 state.copy(paying = false, error = e.toPurchaseText())
             }
         }
+    }
+
+    /**
+     * 409 RESERVATION_ALREADY_PAID carries `details.purchaseId`: show that purchase
+     * (`GET /purchases/{purchaseId}`). Without the id, or if that call fails, only the notice.
+     */
+    private suspend fun alreadyPaid(reservation: Reservation, e: ApiException): CheckoutUiState {
+        val notice = state.copy(paying = false, finished = e.toPurchaseText())
+        val purchaseId = e.detailLong("purchaseId") ?: return notice
+        val purchase = try {
+            purchases.getPurchase(purchaseId)
+        } catch (_: ApiException) {
+            return notice
+        } catch (_: IOException) {
+            return notice
+        }
+        return state.copy(paying = false, confirmation = confirmation(reservation, purchase.id, purchase.total, purchase.createdAt))
     }
 
     fun onCancel() {
@@ -139,8 +156,11 @@ class CheckoutViewModel(
             "PAYMENT_DECLINED" -> s.copy(error = UiText.Res(R.string.error_payment_declined), attemptsRemaining = e.detailInt("attemptsRemaining"))
             "PAYMENT_ATTEMPTS_EXHAUSTED" -> s.copy(finished = e.toPurchaseText(), attemptsRemaining = 0)
             "RESERVATION_EXPIRED" -> s.copy(expired = true)
-            "RESERVATION_ALREADY_PAID", "RESERVATION_NOT_ACTIVE", "RESERVATION_NOT_FOUND" -> s.copy(finished = e.toPurchaseText())
-            // 503 PAYMENT_GATEWAY_UNAVAILABLE is safe to retry (the server resolves the earlier attempt).
+            "RESERVATION_NOT_ACTIVE", "RESERVATION_NOT_FOUND" -> s.copy(finished = e.toPurchaseText())
+            // 503 PAYMENT_GATEWAY_UNAVAILABLE: the user may try again. On the API branch
+            // feature/purchase-service each attempt carries its own idempotency key and a retry reuses
+            // the open attempt, so it should not charge twice; auditor api has not confirmed this yet,
+            // so it is not guaranteed.
             else -> s.copy(error = e.toPurchaseText())
         }
     }

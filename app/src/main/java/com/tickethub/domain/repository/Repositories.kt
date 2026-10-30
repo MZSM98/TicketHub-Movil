@@ -74,6 +74,9 @@ interface PurchaseRepository {
 
     /** PAID purchases, newest first. */
     suspend fun myPurchases(page: Int = 1, pageSize: Int = 20): Page<Purchase>
+
+    /** One of my purchases (owner only; 404 PURCHASE_NOT_FOUND). */
+    suspend fun getPurchase(purchaseId: Long): Purchase
 }
 
 interface TicketRepository {

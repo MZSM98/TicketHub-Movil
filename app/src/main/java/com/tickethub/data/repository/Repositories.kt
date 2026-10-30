@@ -169,6 +169,8 @@ class RemotePurchaseRepository(private val api: PurchaseService) : PurchaseRepos
 
     override suspend fun myPurchases(page: Int, pageSize: Int) =
         apiCall { api.myPurchases(page, pageSize) }.toDomain { it.toDomain() }
+
+    override suspend fun getPurchase(purchaseId: Long) = apiCall { api.getPurchase(purchaseId) }.toDomain()
 }
 
 class RemoteTicketRepository(private val api: TicketService) : TicketRepository {

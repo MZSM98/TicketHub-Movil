@@ -134,6 +134,37 @@ class CheckoutViewModelTest {
     }
 
     @Test
+    fun `already paid opens the confirmation of that purchase`() {
+        purchases.pay = { throw ApiException(409, "RESERVATION_ALREADY_PAID", "x", mapOf("purchaseId" to 8001L)) }
+        val vm = viewModel()
+        vm.onPay()
+        assertEquals(listOf(8001L), purchases.fetched)
+        assertEquals(8001L, vm.state.confirmation?.purchaseId)
+        assertEquals(BigDecimal("1800.00"), vm.state.confirmation?.total)
+        assertNull(vm.state.finished)
+    }
+
+    @Test
+    fun `already paid without purchaseId keeps the notice`() {
+        purchases.pay = { throw ApiException(409, "RESERVATION_ALREADY_PAID", "x") }
+        val vm = viewModel()
+        vm.onPay()
+        assertTrue(purchases.fetched.isEmpty())
+        assertEquals(UiText.Res(R.string.error_already_paid), vm.state.finished)
+        assertNull(vm.state.confirmation)
+    }
+
+    @Test
+    fun `already paid keeps the notice when the purchase cannot be read`() {
+        purchases.pay = { throw ApiException(409, "RESERVATION_ALREADY_PAID", "x", mapOf("purchaseId" to 8001L)) }
+        purchases.get = { throw IOException() }
+        val vm = viewModel()
+        vm.onPay()
+        assertEquals(UiText.Res(R.string.error_already_paid), vm.state.finished)
+        assertNull(vm.state.confirmation)
+    }
+
+    @Test
     fun `missing event title does not block the checkout`() {
         events.event = { throw IOException() }
         val vm = viewModel()
