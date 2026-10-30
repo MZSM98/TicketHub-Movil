@@ -15,7 +15,8 @@ internal fun Exception.toPurchaseText(): UiText = when (this) {
         "TOO_MANY_TICKETS" -> UiText.Res(R.string.error_too_many_tickets)
         "EVENT_NOT_FOUND", "EVENT_NOT_AVAILABLE", "EVENT_CANCELLED" -> UiText.Res(R.string.error_event_unavailable)
         "RESERVATION_EXPIRED" -> UiText.Res(R.string.reservation_expired)
-        "PAYMENT_ATTEMPTS_EXHAUSTED" -> UiText.Res(R.string.error_attempts_exhausted)
+        // purchase.yaml: the message says whether the seats were released or the release is pending.
+        "PAYMENT_ATTEMPTS_EXHAUSTED" -> if (message.isBlank()) UiText.Res(R.string.error_attempts_exhausted) else UiText.Raw(message)
         "RESERVATION_ALREADY_PAID" -> UiText.Res(R.string.error_already_paid)
         "RESERVATION_NOT_ACTIVE", "RESERVATION_NOT_FOUND" -> UiText.Res(R.string.error_reservation_not_active)
         "PAYMENT_GATEWAY_UNAVAILABLE", "PAYMENT_GATEWAY_ERROR" -> UiText.Res(R.string.error_gateway)

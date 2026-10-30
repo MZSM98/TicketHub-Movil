@@ -65,7 +65,7 @@
     <string name="error_zone_capacity">No hay suficientes lugares en esa zona. Elija una cantidad menor.</string>
     <string name="error_too_many_tickets">Solo puede reservar hasta 10 boletos.</string>
     <string name="reservation_expired">Reserva expirada</string>
-    <string name="error_attempts_exhausted">Pago declinado. Se agotaron los intentos y los asientos fueron liberados.</string>
+    <string name="error_attempts_exhausted">Se agotaron los intentos de pago para esta reserva.</string>
     <string name="error_already_paid">Esta reserva ya fue pagada.</string>
     <string name="error_reservation_not_active">La reserva ya no está activa.</string>
     <string name="error_gateway">La pasarela de pago no respondió. Puede intentar de nuevo; no se le cobrará dos veces.</string>

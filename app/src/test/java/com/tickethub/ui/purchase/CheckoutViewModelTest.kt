@@ -62,7 +62,7 @@ class CheckoutViewModelTest {
         purchases.pay = { throw ApiException(402, "PAYMENT_ATTEMPTS_EXHAUSTED", "x", mapOf("attemptsRemaining" to 0L)) }
         val vm = viewModel()
         vm.onPay()
-        assertEquals(UiText.Res(R.string.error_attempts_exhausted), vm.state.finished)
+        assertEquals(UiText.Raw("x"), vm.state.finished)
         assertFalse(vm.state.canPay)
         vm.onPay()
         assertEquals(1, purchases.tokens.size)
@@ -160,7 +160,7 @@ class CheckoutViewModelTest {
         purchases.pay = { throw ApiException(402, "PAYMENT_ATTEMPTS_EXHAUSTED", "x", mapOf("attemptsRemaining" to 0L)) }
         vm.onPay()
         gate.complete(Unit)
-        assertEquals(UiText.Res(R.string.error_attempts_exhausted), vm.state.finished)
+        assertEquals(UiText.Raw("x"), vm.state.finished)
         assertFalse(vm.state.canPay)
     }
 
@@ -268,5 +268,23 @@ class CheckoutViewModelTest {
         val vm = viewModel()
         assertNull(vm.state.eventTitle)
         assertTrue(vm.state.canPay)
+    }
+
+    @Test
+    fun `exhausted attempts show the API message when the release is pending`() {
+        val pending = "Pago declinado. Se agotaron los intentos; la liberación de los asientos está pendiente"
+        purchases.pay = { throw ApiException(402, "PAYMENT_ATTEMPTS_EXHAUSTED", pending, mapOf("attemptsRemaining" to 0L)) }
+        val vm = viewModel()
+        vm.onPay()
+        assertEquals(UiText.Raw(pending), vm.state.finished)
+    }
+
+    @Test
+    fun `exhausted attempts with a blank message use the app text`() {
+        purchases.pay = { throw ApiException(402, "PAYMENT_ATTEMPTS_EXHAUSTED", " ", mapOf("attemptsRemaining" to 0L)) }
+        val vm = viewModel()
+        vm.onPay()
+        assertEquals(UiText.Res(R.string.error_attempts_exhausted), vm.state.finished)
+        assertFalse(vm.state.canPay)
     }
 }
