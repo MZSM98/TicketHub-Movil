@@ -287,4 +287,52 @@ class CheckoutViewModelTest {
         assertEquals(UiText.Res(R.string.error_attempts_exhausted), vm.state.finished)
         assertFalse(vm.state.canPay)
     }
+
+    @Test
+    fun `a confirmed reservation with purchaseId opens its confirmation`() {
+        reservations.get = { reservation(status = ReservationStatus.CONFIRMED, secondsRemaining = 0, purchaseId = 8001) }
+        val vm = viewModel()
+        assertEquals(listOf(8001L), purchases.fetched)
+        assertEquals(8001L, vm.state.confirmation?.purchaseId)
+        assertEquals("Noche de Rock Nacional", vm.state.confirmation?.eventTitle)
+        assertNull(vm.state.finished)
+        assertFalse(vm.state.canPay)
+    }
+
+    @Test
+    fun `a confirmed reservation without purchaseId keeps the notice and does not read purchases`() {
+        reservations.get = { reservation(status = ReservationStatus.CONFIRMED, secondsRemaining = 0) }
+        val vm = viewModel()
+        assertTrue(purchases.fetched.isEmpty())
+        assertEquals(UiText.Res(R.string.error_already_paid), vm.state.finished)
+        assertNull(vm.state.confirmation)
+    }
+
+    @Test
+    fun `a confirmed reservation keeps the notice when the purchase cannot be read`() {
+        reservations.get = { reservation(status = ReservationStatus.CONFIRMED, secondsRemaining = 0, purchaseId = 8001) }
+        purchases.get = { throw IOException() }
+        val vm = viewModel()
+        assertEquals(UiText.Res(R.string.error_already_paid), vm.state.finished)
+        assertNull(vm.state.confirmation)
+    }
+
+    @Test
+    fun `an active reservation does not read purchases`() {
+        val vm = viewModel()
+        assertTrue(purchases.fetched.isEmpty())
+        assertNull(vm.state.confirmation)
+        assertNull(vm.state.finished)
+        assertTrue(vm.state.canPay)
+    }
+
+    @Test
+    fun `reload in the foreground opens the confirmation when it was paid meanwhile`() {
+        val vm = viewModel()
+        reservations.get = { reservation(status = ReservationStatus.CONFIRMED, secondsRemaining = 0, purchaseId = 8001) }
+        vm.onForeground()
+        assertEquals(listOf(8001L), purchases.fetched)
+        assertEquals(8001L, vm.state.confirmation?.purchaseId)
+        assertNull(vm.state.finished)
+    }
 }

@@ -109,6 +109,7 @@ class CheckoutViewModel(
             // cancelling) wins over this older ACTIVE snapshot.
             if (!canResync()) return@launch
             show(reservation)
+            openPaid(reservation)
         }
     }
 
@@ -155,15 +156,33 @@ class CheckoutViewModel(
     private suspend fun alreadyPaid(reservation: Reservation, e: ApiException): CheckoutUiState {
         val notice = state.copy(paying = false, finished = e.toPurchaseText())
         val purchaseId = e.detailLong("purchaseId") ?: return notice
+        val paid = paidConfirmation(reservation, purchaseId) ?: return notice
+        return state.copy(paying = false, confirmation = paid)
+    }
+
+    /**
+     * A reservation read as CONFIRMED with its `purchaseId` (inventory.yaml on TicketHub-API main):
+     * open that purchase's confirmation, as for RESERVATION_ALREADY_PAID. Without the id, or if
+     * the purchase cannot be read, the "already paid" notice from [show] stays.
+     */
+    private suspend fun openPaid(reservation: Reservation) {
+        if (reservation.status != ReservationStatus.CONFIRMED) return
+        val purchaseId = reservation.purchaseId ?: return
+        val paid = paidConfirmation(reservation, purchaseId) ?: return
+        state = state.copy(finished = null, confirmation = paid)
+    }
+
+    /** `GET /purchases/{purchaseId}`; null if it fails. */
+    private suspend fun paidConfirmation(reservation: Reservation, purchaseId: Long): Confirmation? {
         val purchase = try {
             purchases.getPurchase(purchaseId)
         } catch (_: ApiException) {
-            return notice
+            return null
         } catch (_: IOException) {
-            return notice
+            return null
         }
         // Purchase has no ticketIssuance in the contract, so no pending notice here.
-        return state.copy(paying = false, confirmation = confirmation(reservation, purchase.id, purchase.total, purchase.createdAt))
+        return confirmation(reservation, purchase.id, purchase.total, purchase.createdAt)
     }
 
     fun onCancel() {
@@ -248,6 +267,7 @@ class CheckoutViewModel(
                 null
             }
             state = state.copy(eventTitle = title)
+            openPaid(reservation)
         }
     }
 }
