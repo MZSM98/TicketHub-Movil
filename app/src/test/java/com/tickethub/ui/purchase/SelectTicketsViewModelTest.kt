@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SelectTicketsViewModelTest {
@@ -69,6 +70,49 @@ class SelectTicketsViewModelTest {
         vm.onQuantityChange(2)
         vm.onReserve()
         assertEquals(listOf(NumberedSeat(9002), NumberedSeat(9003)), reservations.created.single())
+    }
+
+    private fun seatsApart() {
+        // Free 2 and 4 in one row: no 2 together.
+        events.seatMap = {
+            SeatMap(31, 12, "VIP", BigDecimal("2500.00"), Currency.MXN, listOf(
+                SeatRow("A", listOf(Seat(9001, 1, SeatStatus.SOLD), Seat(9002, 2, SeatStatus.AVAILABLE), Seat(9003, 3, SeatStatus.SOLD), Seat(9004, 4, SeatStatus.AVAILABLE))),
+            ))
+        }
+    }
+
+    private fun askedApart(): SelectTicketsViewModel {
+        seatsApart()
+        return viewModel().apply { onZoneSelected(31); onQuantityChange(2); onReserve() }
+    }
+
+    @Test
+    fun `seats not together ask first and do not reserve`() {
+        val vm = askedApart()
+        assertEquals(SeatsApart(2, listOf(NumberedSeat(9002), NumberedSeat(9004))), vm.state.seatsApart)
+        assertTrue(reservations.created.isEmpty())
+        assertFalse(vm.state.submitting)
+        assertFalse(vm.state.canReserve)
+    }
+
+    @Test
+    fun `Continuar reserves the seats apart`() {
+        val vm = askedApart()
+        vm.onAcceptSeatsApart()
+        assertEquals(listOf(NumberedSeat(9002), NumberedSeat(9004)), reservations.created.single())
+        assertNull(vm.state.seatsApart)
+        assertEquals(5001L, vm.state.reservedId)
+    }
+
+    @Test
+    fun `Elegir otra cantidad closes without reserving`() {
+        val vm = askedApart()
+        vm.onDismissSeatsApart()
+        assertNull(vm.state.seatsApart)
+        assertTrue(reservations.created.isEmpty())
+        assertTrue(vm.state.canReserve)
+        vm.onQuantityChange(1)
+        assertEquals(1, vm.state.quantity)
     }
 
     @Test

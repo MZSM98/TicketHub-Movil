@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -62,6 +63,8 @@ fun SelectTicketsScreen(eventId: Long, onReserved: (Long) -> Unit, onBack: () ->
         onRetryZones = viewModel::onRetryZones,
         onResumeActive = viewModel::onResumeActive,
         onCancelActive = viewModel::onCancelActiveAndReserve,
+        onAcceptApart = viewModel::onAcceptSeatsApart,
+        onDismissApart = viewModel::onDismissSeatsApart,
         onBack = onBack,
     )
 }
@@ -75,6 +78,8 @@ private fun SelectTicketsContent(
     onRetryZones: () -> Unit,
     onResumeActive: () -> Unit,
     onCancelActive: () -> Unit,
+    onAcceptApart: () -> Unit,
+    onDismissApart: () -> Unit,
     onBack: () -> Unit,
 ) {
     Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
@@ -105,6 +110,14 @@ private fun SelectTicketsContent(
             text = { Text(stringResource(R.string.active_reservation_text)) },
             confirmButton = { TextButton(onClick = onResumeActive) { Text(stringResource(R.string.active_reservation_resume)) } },
             dismissButton = { TextButton(onClick = onCancelActive) { Text(stringResource(R.string.active_reservation_replace)) } },
+        )
+    }
+    state.seatsApart?.let { apart ->
+        AlertDialog(
+            onDismissRequest = onDismissApart,
+            text = { Text(pluralStringResource(R.plurals.seats_apart_text, apart.quantity, apart.quantity)) },
+            confirmButton = { TextButton(onClick = onAcceptApart) { Text(stringResource(R.string.seats_apart_continue)) } },
+            dismissButton = { TextButton(onClick = onDismissApart) { Text(stringResource(R.string.seats_apart_change)) } },
         )
     }
 }
@@ -143,7 +156,7 @@ private val previewZones = listOf(
 @Composable
 private fun SelectTicketsPreview() {
     TicketHubTheme {
-        SelectTicketsContent(SelectTicketsUiState(LoadState.Content(previewZones), zoneId = 31, quantity = 2), {}, {}, {}, {}, {}, {}, {})
+        SelectTicketsContent(SelectTicketsUiState(LoadState.Content(previewZones), zoneId = 31, quantity = 2), {}, {}, {}, {}, {}, {}, {}, {}, {})
     }
 }
 
@@ -157,6 +170,20 @@ private fun SelectTicketsActivePreview() {
             error = UiText.Res(R.string.error_active_reservation),
             activeReservationId = 4990,
         )
-        SelectTicketsContent(state, {}, {}, {}, {}, {}, {}, {})
+        SelectTicketsContent(state, {}, {}, {}, {}, {}, {}, {}, {}, {})
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun SelectTicketsSeatsApartPreview() {
+    TicketHubTheme {
+        val state = SelectTicketsUiState(
+            LoadState.Content(previewZones),
+            zoneId = 31,
+            quantity = 3,
+            seatsApart = SeatsApart(3, emptyList()),
+        )
+        SelectTicketsContent(state, {}, {}, {}, {}, {}, {}, {}, {}, {})
     }
 }

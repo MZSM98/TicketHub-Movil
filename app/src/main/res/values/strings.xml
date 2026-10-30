@@ -54,6 +54,12 @@
     <string name="active_reservation_text">Puede continuar con esa reserva o cancelarla y reservar lo que eligió ahora.</string>
     <string name="active_reservation_resume">Continuar con esa reserva</string>
     <string name="active_reservation_replace">Cancelarla y reservar</string>
+    <plurals name="seats_apart_text">
+        <item quantity="one">No hay %1$d asiento junto en esta zona; le asignamos el más cercano posible.</item>
+        <item quantity="other">No hay %1$d asientos juntos en esta zona; le asignamos los más cercanos posibles.</item>
+    </plurals>
+    <string name="seats_apart_continue">Continuar</string>
+    <string name="seats_apart_change">Elegir otra cantidad</string>
     <string name="error_active_reservation">Ya tiene una reserva activa. Termínela o cancélela primero.</string>
     <string name="error_seat_unavailable">Algunos asientos ya no están disponibles. Revise la disponibilidad e intente de nuevo.</string>
     <string name="error_zone_capacity">No hay suficientes lugares en esa zona. Elija una cantidad menor.</string>

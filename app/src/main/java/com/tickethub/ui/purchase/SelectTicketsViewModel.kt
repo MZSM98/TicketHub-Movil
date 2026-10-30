@@ -35,15 +35,20 @@ data class SelectTicketsUiState(
     val activeReservationId: Long? = null,
     /** Set when a reservation is ready to pay (new or resumed); the screen moves to checkout. */
     val reservedId: Long? = null,
+    /** NUMBERED seats that are not together, waiting for the buyer to accept them or change the quantity. */
+    val seatsApart: SeatsApart? = null,
 ) {
     val zone: ZoneAvailability? get() = (zones as? LoadState.Content)?.value?.firstOrNull { it.id == zoneId }
     val maxQuantity: Int get() = minOf(MAX_TICKETS, zone?.available ?: 0)
-    val canReserve: Boolean get() = zone != null && quantity in 1..maxQuantity && !submitting
+    val canReserve: Boolean get() = zone != null && quantity in 1..maxQuantity && !submitting && seatsApart == null
 }
 
+data class SeatsApart(val quantity: Int, val items: List<ReservationRequestItem>)
+
 /**
- * One zone and a quantity per reservation. NUMBERED zones take the first free seats of the seat map
- * (`GET /zones/{id}/seats`); GENERAL zones send `{ zoneId, quantity }`.
+ * One zone and a quantity per reservation. NUMBERED zones take seats from the seat map
+ * (`GET /zones/{id}/seats`, see [pickSeats]) and ask first when they are not together; GENERAL zones
+ * send `{ zoneId, quantity }`.
  */
 class SelectTicketsViewModel(
     private val eventId: Long,
@@ -74,15 +79,48 @@ class SelectTicketsViewModel(
         val quantity = state.quantity
         state = state.copy(submitting = true, error = null, activeReservationId = null)
         viewModelScope.launch(context) {
-            state = try {
-                val reservation = reservations.createReservation(eventId, items(zone, quantity))
-                state.copy(submitting = false, reservedId = reservation.id)
-            } catch (e: ApiException) {
-                if (e.code == "SEAT_UNAVAILABLE" || e.code == "ZONE_CAPACITY_EXCEEDED") loadZones()
-                state.copy(submitting = false, error = e.toPurchaseText(), activeReservationId = e.activeReservationId())
-            } catch (e: IOException) {
-                state.copy(submitting = false, error = e.toPurchaseText())
+            reserve {
+                when (zone.type) {
+                    ZoneType.GENERAL -> listOf(ReservationRequestItem.GeneralPlaces(zone.id, quantity))
+                    ZoneType.NUMBERED -> {
+                        val pick = pickSeats(events.getSeatMap(zone.id).rows, quantity)
+                        // The seat map is newer than the availability counts: not enough free seats left.
+                        if (pick.seats.size < quantity) throw ApiException(null, "SEAT_UNAVAILABLE", "Asiento ya no disponible")
+                        val items = pick.seats.map { ReservationRequestItem.NumberedSeat(it.id) }
+                        if (!pick.together) {
+                            state = state.copy(submitting = false, seatsApart = SeatsApart(quantity, items))
+                            return@reserve null
+                        }
+                        items
+                    }
+                }
             }
+        }
+    }
+
+    /** "Continuar": reserve the seats that are not together. */
+    fun onAcceptSeatsApart() {
+        val apart = state.seatsApart ?: return
+        state = state.copy(seatsApart = null, submitting = true, error = null)
+        viewModelScope.launch(context) { reserve { apart.items } }
+    }
+
+    /** "Elegir otra cantidad": back to the selection, nothing reserved. */
+    fun onDismissSeatsApart() {
+        state = state.copy(seatsApart = null)
+    }
+
+    /** [items] returns null when it already stopped (the buyer has to decide first). */
+    private suspend fun reserve(items: suspend () -> List<ReservationRequestItem>?) {
+        state = try {
+            val request = items() ?: return
+            val reservation = reservations.createReservation(eventId, request)
+            state.copy(submitting = false, reservedId = reservation.id)
+        } catch (e: ApiException) {
+            if (e.code == "SEAT_UNAVAILABLE" || e.code == "ZONE_CAPACITY_EXCEEDED") loadZones()
+            state.copy(submitting = false, error = e.toPurchaseText(), activeReservationId = e.activeReservationId())
+        } catch (e: IOException) {
+            state.copy(submitting = false, error = e.toPurchaseText())
         }
     }
 
@@ -119,17 +157,6 @@ class SelectTicketsViewModel(
         state = state.copy(reservedId = null)
     }
 
-    private suspend fun items(zone: ZoneAvailability, quantity: Int): List<ReservationRequestItem> =
-        when (zone.type) {
-            ZoneType.GENERAL -> listOf(ReservationRequestItem.GeneralPlaces(zone.id, quantity))
-            ZoneType.NUMBERED -> pickSeats(events.getSeatMap(zone.id).rows, quantity)
-                .map { ReservationRequestItem.NumberedSeat(it.id) }
-                .also { seats ->
-                    // The seat map is newer than the availability counts: not enough free seats left.
-                    if (seats.size < quantity) throw ApiException(null, "SEAT_UNAVAILABLE", "Asiento ya no disponible")
-                }
-        }
-
     private fun loadZones() {
         state = state.copy(zones = LoadState.Loading)
         viewModelScope.launch(context) {
@@ -152,22 +179,40 @@ class SelectTicketsViewModel(
 private fun ApiException.activeReservationId(): Long? =
     if (code == "ACTIVE_RESERVATION_EXISTS") detailLong("reservationId") else null
 
+data class SeatPick(val seats: List<Seat>, val together: Boolean)
+
 /**
- * [quantity] AVAILABLE seats with contiguous `seatNumber`s in one row: the first such block, rows in
- * the order the API sends them and seats by number. Fewer than [quantity] seats if not enough are free.
+ * [quantity] AVAILABLE seats, as close together as possible (seatNumber runs 1..seatCount with no
+ * gaps or aisles; rows come in creation order):
+ * 1. One row: among rows with at least [quantity] free seats, the window of [quantity] free seats with
+ *    the smallest distance between first and last number (first row, then lowest number, on ties).
+ *    A distance of quantity - 1 means they are together.
+ * 2. No row has enough: the shortest run of consecutive rows whose free seats add up to [quantity]
+ *    (the first one on ties), filled in row order; the last row gives its closest free seats.
+ * 3. Fewer free seats than [quantity] in the whole zone: fewer seats (the caller says SEAT_UNAVAILABLE).
  */
-internal fun pickSeats(rows: List<SeatRow>, quantity: Int): List<Seat> {
-    for (row in rows) {
-        var block = emptyList<Seat>()
-        for (seat in row.seats.sortedBy { it.seatNumber }) {
-            block = when {
-                seat.status != SeatStatus.AVAILABLE -> emptyList()
-                block.isNotEmpty() && seat.seatNumber == block.last().seatNumber + 1 -> block + seat
-                else -> listOf(seat)
+internal fun pickSeats(rows: List<SeatRow>, quantity: Int): SeatPick {
+    val free = rows.map { row -> row.seats.filter { it.status == SeatStatus.AVAILABLE }.sortedBy { it.seatNumber } }
+    free.mapNotNull { closest(it, quantity) }.minByOrNull { span(it) }?.let { return SeatPick(it, together = span(it) == quantity - 1) }
+
+    var best: IntRange? = null
+    for (first in free.indices) {
+        var count = 0
+        for (last in first until free.size) {
+            count += free[last].size
+            if (count >= quantity) {
+                if (best == null || last - first < best.last - best.first) best = first..last
+                break
             }
-            if (block.size == quantity) return block
         }
     }
-    // TODO: no block together; the rule for this case is pending the user's approval. For now, as before.
-    return rows.flatMap { it.seats }.filter { it.status == SeatStatus.AVAILABLE }.take(quantity)
+    val run = best ?: return SeatPick(free.flatten(), together = false)
+    val before = (run.first until run.last).flatMap { free[it] }
+    return SeatPick(before + closest(free[run.last], quantity - before.size)!!, together = false)
 }
+
+/** The window of [count] seats from the sorted free [seats] with the smallest span; the lowest on ties. */
+private fun closest(seats: List<Seat>, count: Int): List<Seat>? =
+    seats.windowed(count).minByOrNull { span(it) }
+
+private fun span(seats: List<Seat>) = seats.last().seatNumber - seats.first().seatNumber
