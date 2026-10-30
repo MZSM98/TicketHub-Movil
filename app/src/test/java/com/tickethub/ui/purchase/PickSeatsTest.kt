@@ -136,4 +136,16 @@ class PickSeatsTest {
         val pick = pickSeats(listOf(wide(0, 9..11), wide(1, 1..3)), 4)
         assertEquals(listOf(9L, 10L, 11L, 103L), ids(pick.seats))
     }
+
+    @Test
+    fun `alignment adds the distance between each pair of adjacent rows`() {
+        fun one(index: Int, number: Int?) = SeatRow(
+            ('A' + index).toString(),
+            (1..20).map { Seat(index * 100L + it, it, if (it == number) SeatStatus.AVAILABLE else SeatStatus.SOLD) },
+        )
+        // Rows A-C: 10, 16, 10 (highest minus lowest 6, adjacent sum 12). Row D full.
+        // Rows E-G: 10, 13, 18 (8 and 8). The adjacent sum prefers E-G.
+        val rows = listOf(one(0, 10), one(1, 16), one(2, 10), one(3, null), one(4, 10), one(5, 13), one(6, 18))
+        assertEquals(listOf(410L, 513L, 618L), ids(pickSeats(rows, 3).seats))
+    }
 }

@@ -207,7 +207,7 @@ data class SeatPick(val seats: List<Seat>, val together: Boolean)
  *
  * Every candidate is one row or a run of consecutive rows (at most [quantity], each giving seats),
  * filled by [fill]. The best candidate has, in this order: fewer blocks of contiguous seats, fewer
- * rows, blocks better lined up across rows (centers closer), smaller spread inside each row, then the
+ * rows, blocks better lined up across rows (sum of the distances between the centers of adjacent rows), smaller spread inside each row, then the
  * first row and lowest number. One block in one row is `together`.
  * Fewer free seats than [quantity] in the zone: all of them (the caller says SEAT_UNAVAILABLE).
  *
@@ -238,7 +238,10 @@ private class Block(val row: Int, val seats: List<Seat>) {
 }
 
 private class Candidate(val blocks: List<Block>, val rows: Int) : Comparable<Candidate> {
-    private val misalignment = blocks.maxOf { it.center2 } - blocks.minOf { it.center2 }
+    /** Sum of |center(row i) - center(row i + 1)|, one center per row (its first and last chosen seat). */
+    private val misalignment = blocks.groupBy { it.row }.toSortedMap().values
+        .map { row -> row.minOf { it.seats.first().seatNumber } + row.maxOf { it.seats.last().seatNumber } }
+        .zipWithNext { a, b -> abs(a - b) }.sum()
     private val spread = blocks.groupBy { it.row }.values.sumOf { row ->
         row.maxOf { it.seats.last().seatNumber } - row.minOf { it.seats.first().seatNumber }
     }
