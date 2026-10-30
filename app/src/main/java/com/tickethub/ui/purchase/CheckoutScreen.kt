@@ -41,7 +41,7 @@ import com.tickethub.ui.theme.TicketHubTheme
 import kotlinx.coroutines.delay
 
 @Composable
-fun CheckoutScreen(reservationId: Long, onPaid: (Confirmation) -> Unit, onBack: () -> Unit, onEvents: () -> Unit) {
+fun CheckoutScreen(reservationId: Long, seatsChanged: Boolean, onPaid: (Confirmation) -> Unit, onBack: () -> Unit, onEvents: () -> Unit) {
     val app = LocalContext.current.applicationContext as TicketHubApplication
     val viewModel = viewModel {
         CheckoutViewModel(
@@ -67,6 +67,7 @@ fun CheckoutScreen(reservationId: Long, onPaid: (Confirmation) -> Unit, onBack: 
     LaunchedEffect(state.cancelled) { if (state.cancelled) onBack() }
     CheckoutContent(
         state = state,
+        seatsChanged = seatsChanged,
         onCard = viewModel::onCardSelected,
         onPay = viewModel::onPay,
         onCancel = viewModel::onCancel,
@@ -79,6 +80,7 @@ fun CheckoutScreen(reservationId: Long, onPaid: (Confirmation) -> Unit, onBack: 
 @Composable
 private fun CheckoutContent(
     state: CheckoutUiState,
+    seatsChanged: Boolean,
     onCard: (TestCard) -> Unit,
     onPay: () -> Unit,
     onCancel: () -> Unit,
@@ -95,7 +97,7 @@ private fun CheckoutContent(
                 else -> when (val reservation = state.reservation) {
                     LoadState.Loading, LoadState.Empty -> CenteredLoading()
                     is LoadState.Error -> ErrorMessage(reservation, onRetry, onBack)
-                    is LoadState.Content -> Summary(reservation.value, state, onCard, onPay, onCancel)
+                    is LoadState.Content -> Summary(reservation.value, state, seatsChanged, onCard, onPay, onCancel)
                 }
             }
         }
@@ -106,6 +108,7 @@ private fun CheckoutContent(
 private fun Summary(
     reservation: Reservation,
     state: CheckoutUiState,
+    seatsChanged: Boolean,
     onCard: (TestCard) -> Unit,
     onPay: () -> Unit,
     onCancel: () -> Unit,
@@ -115,6 +118,7 @@ private fun Summary(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(stringResource(R.string.checkout_title), style = MaterialTheme.typography.headlineSmall)
+        if (seatsChanged) Text(stringResource(R.string.checkout_seats_changed), color = MaterialTheme.colorScheme.tertiary)
         state.eventTitle?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
         Text(
             stringResource(R.string.checkout_time_left, state.secondsRemaining / 60, state.secondsRemaining % 60),
@@ -176,6 +180,7 @@ private fun CheckoutPreview() {
                 error = UiText.Res(R.string.error_payment_declined),
                 attemptsRemaining = 2,
             ),
+            seatsChanged = true,
             {}, {}, {}, {}, {}, {},
         )
     }
@@ -184,5 +189,5 @@ private fun CheckoutPreview() {
 @Preview(showBackground = true)
 @Composable
 private fun CheckoutExpiredPreview() {
-    TicketHubTheme { CheckoutContent(CheckoutUiState(expired = true), {}, {}, {}, {}, {}, {}) }
+    TicketHubTheme { CheckoutContent(CheckoutUiState(expired = true), false, {}, {}, {}, {}, {}, {}) }
 }

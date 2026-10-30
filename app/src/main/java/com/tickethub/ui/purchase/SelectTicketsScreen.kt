@@ -43,7 +43,7 @@ import com.tickethub.ui.theme.TicketHubTheme
 import java.math.BigDecimal
 
 @Composable
-fun SelectTicketsScreen(eventId: Long, onReserved: (Long) -> Unit, onBack: () -> Unit) {
+fun SelectTicketsScreen(eventId: Long, onReserved: (Long, Boolean) -> Unit, onBack: () -> Unit) {
     val app = LocalContext.current.applicationContext as TicketHubApplication
     val viewModel = viewModel {
         SelectTicketsViewModel(eventId, app.container.eventRepository, app.container.reservationRepository)
@@ -51,8 +51,9 @@ fun SelectTicketsScreen(eventId: Long, onReserved: (Long) -> Unit, onBack: () ->
     val state = viewModel.state
     LaunchedEffect(state.reservedId) {
         state.reservedId?.let {
+            val changed = state.seatsChanged
             viewModel.onReservedHandled()
-            onReserved(it)
+            onReserved(it, changed)
         }
     }
     SelectTicketsContent(

@@ -36,6 +36,8 @@ data class SelectTicketsUiState(
     val activeReservationId: Long? = null,
     /** Set when a reservation is ready to pay (new or resumed); the screen moves to checkout. */
     val reservedId: Long? = null,
+    /** The automatic retry after SEAT_UNAVAILABLE reserved other seats (together) without asking. */
+    val seatsChanged: Boolean = false,
     /** NUMBERED seats that are not together, waiting for the buyer to accept them or change the quantity. */
     val seatsApart: SeatsApart? = null,
 ) {
@@ -126,12 +128,13 @@ class SelectTicketsViewModel(
      */
     private suspend fun reserve(
         retry: (suspend () -> List<ReservationRequestItem>?)? = null,
+        changed: Boolean = false,
         items: suspend () -> List<ReservationRequestItem>?,
     ) {
         val error = try {
             val request = items() ?: return
             val reservation = reservations.createReservation(eventId, request)
-            state = state.copy(submitting = false, reservedId = reservation.id)
+            state = state.copy(submitting = false, reservedId = reservation.id, seatsChanged = changed)
             return
         } catch (e: ApiException) {
             e
@@ -139,7 +142,7 @@ class SelectTicketsViewModel(
             state = state.copy(submitting = false, error = e.toPurchaseText())
             return
         }
-        if (error.code == "SEAT_UNAVAILABLE" && retry != null) return reserve(retry = null, items = retry)
+        if (error.code == "SEAT_UNAVAILABLE" && retry != null) return reserve(retry = null, changed = true, items = retry)
         if (error.code == "SEAT_UNAVAILABLE" || error.code == "ZONE_CAPACITY_EXCEEDED") loadZones()
         state = state.copy(submitting = false, error = error.toPurchaseText(), activeReservationId = error.activeReservationId())
     }
@@ -174,7 +177,7 @@ class SelectTicketsViewModel(
 
     /** The screen calls this once it has moved to checkout. */
     fun onReservedHandled() {
-        state = state.copy(reservedId = null)
+        state = state.copy(reservedId = null, seatsChanged = false)
     }
 
     private fun loadZones() {

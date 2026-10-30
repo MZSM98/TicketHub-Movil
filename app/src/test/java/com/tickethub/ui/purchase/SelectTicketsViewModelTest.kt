@@ -102,6 +102,7 @@ class SelectTicketsViewModelTest {
         assertEquals(listOf(NumberedSeat(9002), NumberedSeat(9004)), reservations.created.single())
         assertNull(vm.state.seatsApart)
         assertEquals(5001L, vm.state.reservedId)
+        assertFalse(vm.state.seatsChanged)
     }
 
     @Test
@@ -131,6 +132,9 @@ class SelectTicketsViewModelTest {
         assertEquals(listOf(NumberedSeat(9004), NumberedSeat(9005)), reservations.created.last())
         assertEquals(2, reservations.created.size)
         assertEquals(5001L, vm.state.reservedId)
+        assertTrue(vm.state.seatsChanged)
+        vm.onReservedHandled()
+        assertFalse(vm.state.seatsChanged)
     }
 
     @Test

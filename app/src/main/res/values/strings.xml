@@ -73,6 +73,7 @@
     <string name="checkout_title">Resumen de su reserva</string>
     <string name="checkout_time_left">Tiempo restante: %1$d:%2$02d</string>
     <string name="checkout_seat">fila %1$s, asiento %2$d</string>
+    <string name="checkout_seats_changed">Sus asientos cambiaron porque otra persona tomó uno de los que le habíamos asignado.</string>
     <string name="checkout_total">Total</string>
     <string name="checkout_card">Método de pago</string>
     <string name="card_approved">Tarjeta de prueba aprobada</string>

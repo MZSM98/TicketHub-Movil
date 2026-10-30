@@ -43,7 +43,7 @@ data class EventDetailRoute(val eventId: Long)
 data class SelectTicketsRoute(val eventId: Long)
 
 @Serializable
-data class CheckoutRoute(val reservationId: Long)
+data class CheckoutRoute(val reservationId: Long, val seatsChanged: Boolean = false)
 
 /** Values of the confirmation; amounts as decimal strings and the date as ISO-8601, as the API sends them. */
 @Serializable
@@ -97,16 +97,18 @@ fun TicketHubNavHost() {
             )
         }
         composable<SelectTicketsRoute> { entry ->
-            SelectTicketsScreen(entry.toRoute<SelectTicketsRoute>().eventId, onReserved = { id ->
+            SelectTicketsScreen(entry.toRoute<SelectTicketsRoute>().eventId, onReserved = { id, seatsChanged ->
                     // Back from checkout returns to the event, not to the zone picker.
-                    navController.navigate(CheckoutRoute(id)) { popUpTo<SelectTicketsRoute> { inclusive = true } }
+                    navController.navigate(CheckoutRoute(id, seatsChanged)) { popUpTo<SelectTicketsRoute> { inclusive = true } }
                 },
                 onBack = { navController.popBackStack() },
             )
         }
         composable<CheckoutRoute> { entry ->
+            val route = entry.toRoute<CheckoutRoute>()
             CheckoutScreen(
-                entry.toRoute<CheckoutRoute>().reservationId,
+                route.reservationId,
+                seatsChanged = route.seatsChanged,
                 onPaid = { confirmation ->
                     // Leaves only Events under the confirmation: the purchase flow cannot be reopened with Back.
                     navController.navigate(ConfirmationRoute(confirmation)) { popUpTo<EventsRoute>() }
