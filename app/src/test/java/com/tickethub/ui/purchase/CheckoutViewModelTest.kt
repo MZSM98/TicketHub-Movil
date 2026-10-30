@@ -101,6 +101,43 @@ class CheckoutViewModelTest {
     }
 
     @Test
+    fun `coming back to the foreground resyncs the countdown with the server`() {
+        reservations.get = { reservation(secondsRemaining = 300) }
+        val vm = viewModel()
+        clock += 10_000
+        vm.onTick()
+        assertEquals(290, vm.state.secondsRemaining)
+        // The device slept longer than the local clock noticed; the server knows the truth.
+        reservations.get = { reservation(secondsRemaining = 40) }
+        vm.onForeground()
+        assertEquals(40, vm.state.secondsRemaining)
+        clock += 5_000
+        vm.onTick()
+        assertEquals(35, vm.state.secondsRemaining)
+    }
+
+    @Test
+    fun `foreground reload that finds the reservation expired shows it`() {
+        val vm = viewModel()
+        reservations.get = { reservation(status = ReservationStatus.EXPIRED, secondsRemaining = 0) }
+        vm.onForeground()
+        assertTrue(vm.state.expired)
+        assertFalse(vm.state.canPay)
+    }
+
+    @Test
+    fun `failed foreground reload keeps the local countdown`() {
+        reservations.get = { reservation(secondsRemaining = 300) }
+        val vm = viewModel()
+        clock += 10_000
+        reservations.get = { throw IOException() }
+        vm.onForeground()
+        vm.onTick()
+        assertEquals(290, vm.state.secondsRemaining)
+        assertTrue(vm.state.reservation is com.tickethub.ui.events.LoadState.Content)
+    }
+
+    @Test
     fun `server says expired on pay`() {
         purchases.pay = { throw ApiException(410, "RESERVATION_EXPIRED", "Tiempo agotado") }
         val vm = viewModel()

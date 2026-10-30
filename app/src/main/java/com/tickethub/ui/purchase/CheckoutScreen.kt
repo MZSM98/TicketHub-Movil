@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tickethub.R
 import com.tickethub.TicketHubApplication
@@ -56,6 +57,11 @@ fun CheckoutScreen(reservationId: Long, onPaid: (Confirmation) -> Unit, onBack: 
             delay(1_000)
             viewModel.onTick()
         }
+    }
+    // The device may have slept or the app sat in the background: resync with the server.
+    LifecycleStartEffect(viewModel) {
+        viewModel.onForeground()
+        onStopOrDispose { }
     }
     LaunchedEffect(state.confirmation) { state.confirmation?.let(onPaid) }
     LaunchedEffect(state.cancelled) { if (state.cancelled) onBack() }

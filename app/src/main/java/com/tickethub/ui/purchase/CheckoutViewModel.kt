@@ -1,5 +1,6 @@
 package com.tickethub.ui.purchase
 
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -62,7 +63,9 @@ data class CheckoutUiState(
 
 /**
  * Reservation summary, countdown, cancel and payment. The countdown starts from the server's
- * `secondsRemaining` and advances with [elapsedMillis], a monotonic clock, never the wall clock.
+ * `secondsRemaining` and advances with [elapsedMillis], a monotonic clock that keeps counting while
+ * the device sleeps (never the wall clock, which the user can change). [onForeground] reloads the
+ * reservation so the countdown resyncs with the server after the app was in the background.
  */
 class CheckoutViewModel(
     private val reservationId: Long,
@@ -70,7 +73,7 @@ class CheckoutViewModel(
     private val purchases: PurchaseRepository,
     private val events: EventRepository,
     private val context: CoroutineContext = Dispatchers.Main.immediate,
-    private val elapsedMillis: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val elapsedMillis: () -> Long = { SystemClock.elapsedRealtime() },
 ) : ViewModel() {
     var state by mutableStateOf(CheckoutUiState())
         private set
@@ -83,6 +86,26 @@ class CheckoutViewModel(
     }
 
     fun onRetry() = load()
+
+    /**
+     * The app came back to the foreground: `GET /reservations/{id}` again, without hiding the
+     * screen. Only the countdown and status are updated; a failed reload keeps the local countdown.
+     */
+    fun onForeground() {
+        val current = (state.reservation as? LoadState.Content)?.value ?: return
+        if (state.expired || state.paying || state.cancelling || state.finished != null || state.confirmation != null) return
+        viewModelScope.launch(context) {
+            val reservation = try {
+                reservations.getReservation(current.id)
+            } catch (_: ApiException) {
+                return@launch
+            } catch (_: IOException) {
+                return@launch
+            }
+            if (state.paying || state.confirmation != null) return@launch
+            show(reservation)
+        }
+    }
 
     fun onCardSelected(card: TestCard) {
         state = state.copy(card = card)
@@ -175,6 +198,22 @@ class CheckoutViewModel(
         createdAt = createdAt,
     )
 
+    private fun show(reservation: Reservation) {
+        serverSeconds = reservation.secondsRemaining
+        loadedAt = elapsedMillis()
+        state = state.copy(
+            reservation = LoadState.Content(reservation),
+            secondsRemaining = serverSeconds,
+            expired = reservation.status == ReservationStatus.EXPIRED ||
+                (reservation.status == ReservationStatus.ACTIVE && serverSeconds == 0),
+            finished = when (reservation.status) {
+                ReservationStatus.CONFIRMED -> UiText.Res(R.string.error_already_paid)
+                ReservationStatus.CANCELLED -> UiText.Res(R.string.error_reservation_not_active)
+                else -> null
+            },
+        )
+    }
+
     private fun load() {
         state = state.copy(reservation = LoadState.Loading, error = null)
         viewModelScope.launch(context) {
@@ -187,19 +226,7 @@ class CheckoutViewModel(
                 state = state.copy(reservation = e.toLoadError())
                 return@launch
             }
-            serverSeconds = reservation.secondsRemaining
-            loadedAt = elapsedMillis()
-            state = state.copy(
-                reservation = LoadState.Content(reservation),
-                secondsRemaining = serverSeconds,
-                expired = reservation.status == ReservationStatus.EXPIRED ||
-                    (reservation.status == ReservationStatus.ACTIVE && serverSeconds == 0),
-                finished = when (reservation.status) {
-                    ReservationStatus.CONFIRMED -> UiText.Res(R.string.error_already_paid)
-                    ReservationStatus.CANCELLED -> UiText.Res(R.string.error_reservation_not_active)
-                    else -> null
-                },
-            )
+            show(reservation)
             // The title is only decoration: the summary works without it.
             val title = try {
                 events.getEvent(reservation.eventId).title
