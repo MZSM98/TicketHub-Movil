@@ -68,8 +68,7 @@
     <string name="error_attempts_exhausted">Pago declinado. Se agotaron los intentos y los asientos fueron liberados.</string>
     <string name="error_already_paid">Esta reserva ya fue pagada.</string>
     <string name="error_reservation_not_active">La reserva ya no está activa.</string>
-    <!-- TODO: volver a poner "no se le cobrará dos veces" cuando el PR #7 de TicketHub-API esté mergeado en main. -->
-    <string name="error_gateway">La pasarela de pago no respondió. Puede intentar de nuevo en unos momentos.</string>
+    <string name="error_gateway">La pasarela de pago no respondió. Puede intentar de nuevo; no se le cobrará dos veces.</string>
     <string name="checkout_title">Resumen de su reserva</string>
     <string name="checkout_time_left">Tiempo restante: %1$d:%2$02d</string>
     <string name="checkout_seat">fila %1$s, asiento %2$d</string>
