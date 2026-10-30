@@ -19,6 +19,7 @@ import com.tickethub.ui.events.LoadState
 import com.tickethub.ui.events.toLoadError
 import java.io.IOException
 import kotlin.coroutines.CoroutineContext
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -182,37 +183,89 @@ private fun ApiException.activeReservationId(): Long? =
 data class SeatPick(val seats: List<Seat>, val together: Boolean)
 
 /**
- * [quantity] AVAILABLE seats, as close together as possible (seatNumber runs 1..seatCount with no
- * gaps or aisles; rows come in creation order):
- * 1. One row: among rows with at least [quantity] free seats, the window of [quantity] free seats with
- *    the smallest distance between first and last number (first row, then lowest number, on ties).
- *    A distance of quantity - 1 means they are together.
- * 2. No row has enough: the shortest run of consecutive rows whose free seats add up to [quantity]
- *    (the first one on ties), filled in row order; the last row gives its closest free seats.
- * 3. Fewer free seats than [quantity] in the whole zone: fewer seats (the caller says SEAT_UNAVAILABLE).
+ * [quantity] AVAILABLE seats, as close together as possible. seatNumber runs 1..seatCount with no
+ * gaps or aisles, rows come in creation order and seats by number (confirmed by dev api).
+ *
+ * Every candidate is one row or a run of consecutive rows (at most [quantity], each giving seats),
+ * filled by [fill]. The best candidate has, in this order: fewer blocks of contiguous seats, fewer
+ * rows, blocks better lined up across rows (centers closer), smaller spread inside each row, then the
+ * first row and lowest number. One block in one row is `together`.
+ * Fewer free seats than [quantity] in the zone: all of them (the caller says SEAT_UNAVAILABLE).
+ *
+ * Cost: R rows, S seats per row, N = quantity (at most 10): R * N candidates, each O(N * N * S),
+ * about a million steps for 50 rows of 30 seats and N = 10.
  */
 internal fun pickSeats(rows: List<SeatRow>, quantity: Int): SeatPick {
-    val free = rows.map { row -> row.seats.filter { it.status == SeatStatus.AVAILABLE }.sortedBy { it.seatNumber } }
-    free.mapNotNull { closest(it, quantity) }.minByOrNull { span(it) }?.let { return SeatPick(it, together = span(it) == quantity - 1) }
-
-    var best: IntRange? = null
-    for (first in free.indices) {
-        var count = 0
-        for (last in first until free.size) {
-            count += free[last].size
-            if (count >= quantity) {
-                if (best == null || last - first < best.last - best.first) best = first..last
-                break
-            }
+    val runs = rows.mapIndexed { index, row -> freeRuns(index, row) }
+    val free = runs.flatten().flatMap { it.seats }
+    if (free.size < quantity) return SeatPick(free, together = false)
+    var best: Candidate? = null
+    for (first in rows.indices) {
+        for (last in first until minOf(rows.size, first + quantity)) {
+            val candidate = fill(runs.subList(first, last + 1).flatten(), quantity, rowCount = last - first + 1) ?: continue
+            if (best == null || candidate < best) best = candidate
         }
     }
-    val run = best ?: return SeatPick(free.flatten(), together = false)
-    val before = (run.first until run.last).flatMap { free[it] }
-    return SeatPick(before + closest(free[run.last], quantity - before.size)!!, together = false)
+    // Enough free seats, but only across rows with no free seat in between: the first free ones.
+    val chosen = best ?: return SeatPick(free.take(quantity), together = false)
+    val seats = chosen.blocks.sortedWith(compareBy({ it.row }, { it.seats.first().seatNumber })).flatMap { it.seats }
+    return SeatPick(seats, together = chosen.blocks.size == 1)
 }
 
-/** The window of [count] seats from the sorted free [seats] with the smallest span; the lowest on ties. */
-private fun closest(seats: List<Seat>, count: Int): List<Seat>? =
-    seats.windowed(count).minByOrNull { span(it) }
+/** Contiguous free seats of one row. */
+private class Block(val row: Int, val seats: List<Seat>) {
+    /** First + last number: twice the center, kept as an integer. */
+    val center2 get() = seats.first().seatNumber + seats.last().seatNumber
+}
 
-private fun span(seats: List<Seat>) = seats.last().seatNumber - seats.first().seatNumber
+private class Candidate(val blocks: List<Block>, val rows: Int) : Comparable<Candidate> {
+    private val misalignment = blocks.maxOf { it.center2 } - blocks.minOf { it.center2 }
+    private val spread = blocks.groupBy { it.row }.values.sumOf { row ->
+        row.maxOf { it.seats.last().seatNumber } - row.minOf { it.seats.first().seatNumber }
+    }
+    private val firstRow = blocks.minOf { it.row }
+    private val firstNumber = blocks.filter { it.row == firstRow }.minOf { it.seats.first().seatNumber }
+
+    override fun compareTo(other: Candidate) = compareValuesBy(
+        this, other, { it.blocks.size }, { it.rows }, { it.misalignment }, { it.spread }, { it.firstRow }, { it.firstNumber },
+    )
+}
+
+private fun freeRuns(index: Int, row: SeatRow): List<Block> {
+    val runs = mutableListOf<MutableList<Seat>>()
+    for (seat in row.seats.filter { it.status == SeatStatus.AVAILABLE }.sortedBy { it.seatNumber }) {
+        val run = runs.lastOrNull()
+        if (run != null && seat.seatNumber == run.last().seatNumber + 1) run += seat else runs += mutableListOf(seat)
+    }
+    return runs.map { Block(index, it) }
+}
+
+/**
+ * Greedy over the free [runs] of some rows (row order): while no run covers what is missing, take the
+ * largest; then the run that covers it. Ties, and where to cut a run that is too long, go to the run
+ * closest to the center of the blocks taken so far, then to the first one. Taking the largest runs
+ * first gives the fewest blocks. Null if the seats do not reach or a row is left unused (a smaller
+ * candidate covers that case).
+ */
+private fun fill(runs: List<Block>, quantity: Int, rowCount: Int): Candidate? {
+    val pool = runs.toMutableList()
+    val chosen = mutableListOf<Block>()
+    var missing = quantity
+    while (missing > 0) {
+        if (pool.isEmpty()) return null
+        val center = if (chosen.isEmpty()) null else chosen.sumOf { it.center2 }.toDouble() / chosen.size
+        fun offset(b: Block) = center?.let { abs(b.center2 - it) } ?: 0.0
+        val covering = pool.filter { it.seats.size >= missing }
+        val run = if (covering.isNotEmpty()) covering.minBy { offset(it) }
+        else pool.maxWith(compareBy<Block> { it.seats.size }.thenByDescending { offset(it) })
+        pool.remove(run)
+        val take = minOf(missing, run.seats.size)
+        val start = (0..run.seats.size - take).minBy { s ->
+            center?.let { abs(run.seats[s].seatNumber + run.seats[s + take - 1].seatNumber - it) } ?: s.toDouble()
+        }
+        chosen += Block(run.row, run.seats.subList(start, start + take))
+        missing -= take
+    }
+    if (chosen.map { it.row }.distinct().size != rowCount) return null
+    return Candidate(chosen, rowCount)
+}

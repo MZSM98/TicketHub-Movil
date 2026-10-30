@@ -97,4 +97,43 @@ class PickSeatsTest {
         val seats = listOf(Seat(1, 1, SeatStatus.AVAILABLE), Seat(3, 3, SeatStatus.AVAILABLE), Seat(4, 4, SeatStatus.AVAILABLE))
         assertEquals(listOf(3L, 4L), ids(pick(listOf(SeatRow("A", seats)), 2)))
     }
+
+    @Test
+    fun `a pair together plus one beats a row with the seats far apart`() {
+        // A: 1 and 30 free; B: 1-2 free; N=3.
+        val a = SeatRow("A", (1..30).map { Seat(it.toLong(), it, if (it == 1 || it == 30) SeatStatus.AVAILABLE else SeatStatus.SOLD) })
+        val pick = pickSeats(listOf(a, row(1, "1 2")), 3)
+        assertEquals(listOf(1L, 101L, 102L), ids(pick.seats))
+        assertFalse(pick.together)
+    }
+
+    @Test
+    fun `two pairs in adjacent rows beat one scattered row`() {
+        val free = setOf(1, 10, 20, 30)
+        val a = SeatRow("A", (1..30).map { Seat(it.toLong(), it, if (it in free) SeatStatus.AVAILABLE else SeatStatus.SOLD) })
+        val pick = pickSeats(listOf(a, row(1, "x x x x 5 6"), row(2, "x x x x 5 6")), 4)
+        assertEquals(listOf(105L, 106L, 205L, 206L), ids(pick.seats))
+        assertFalse(pick.together)
+    }
+
+    @Test
+    fun `blocks in adjacent rows line up by number`() {
+        fun wide(index: Int, free: Set<Int>) = SeatRow(
+            ('A' + index).toString(),
+            (1..30).map { Seat(index * 100L + it, it, if (it in free) SeatStatus.AVAILABLE else SeatStatus.SOLD) },
+        )
+        val pick = pickSeats(listOf(wide(0, setOf(28, 29, 30)), wide(1, setOf(1, 2, 29, 30))), 5)
+        assertEquals(listOf(28L, 29L, 30L, 129L, 130L), ids(pick.seats))
+    }
+
+    @Test
+    fun `a block that is too long is cut to line up with the other row`() {
+        fun wide(index: Int, free: IntRange) = SeatRow(
+            ('A' + index).toString(),
+            (1..20).map { Seat(index * 100L + it, it, if (it in free) SeatStatus.AVAILABLE else SeatStatus.SOLD) },
+        )
+        // A gives 9-11; of B's 1-3 only one seat is needed: B3, the one closest to them.
+        val pick = pickSeats(listOf(wide(0, 9..11), wide(1, 1..3)), 4)
+        assertEquals(listOf(9L, 10L, 11L, 103L), ids(pick.seats))
+    }
 }
