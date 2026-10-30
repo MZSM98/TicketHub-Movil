@@ -127,15 +127,15 @@ class PickSeatsTest {
     }
 
     @Test
-    fun `equal scores across rows go to the lowest center`() {
+    fun `equal scores fill the front row first`() {
         fun wide(index: Int, free: IntRange) = SeatRow(
             ('A' + index).toString(),
             (1..20).map { Seat(index * 100L + it, it, if (it in free) SeatStatus.AVAILABLE else SeatStatus.SOLD) },
         )
-        // A9-11 + B3 and A9 + B1-3 score the same (2 blocks, alignment 14, spread 2); the tie goes
-        // to the lowest center in the last row.
+        // A9-11 + B3 and A9 + B1-3 score the same (2 blocks, alignment 14, spread 2); the front row
+        // gets more seats.
         val pick = pickSeats(listOf(wide(0, 9..11), wide(1, 1..3)), 4)
-        assertEquals(listOf(9L, 101L, 102L, 103L), ids(pick.seats))
+        assertEquals(listOf(9L, 10L, 11L, 103L), ids(pick.seats))
     }
 
     @Test
@@ -166,6 +166,7 @@ class PickSeatsTest {
     @Test
     fun `pickSeats scores the same as a brute force search on random small maps`() {
         val random = java.util.Random(20261029)
+        var uniqueCases = 0
         repeat(4000) { case ->
             val rows = (0 until 1 + random.nextInt(5)).map { r ->
                 SeatRow(('A' + r).toString(), (1..1 + random.nextInt(6)).map { n ->
@@ -179,27 +180,42 @@ class PickSeatsTest {
             val pick = pickSeats(rows, n)
             assertEquals("case $case n=$n ${rows.map { r -> r.seats.joinToString("") { if (it.status == SeatStatus.AVAILABLE) "o" else "x" } }}", n, pick.seats.size)
             if (expected == null) return@repeat // fallback: no run of rows reaches n
-            assertEquals("case $case n=$n ${rows.map { r -> r.seats.joinToString("") { if (it.status == SeatStatus.AVAILABLE) "o" else "x" } }}", expected, score(pick.seats))
-            assertEquals(expected[0] == 1, pick.together)
+            val label = "case $case n=$n ${rows.map { r -> r.seats.joinToString("") { if (it.status == SeatStatus.AVAILABLE) "o" else "x" } }}"
+            assertEquals(label, expected.first, score(pick.seats))
+            assertEquals(expected.first[0] == 1, pick.together)
+            // The same seats too, whenever the full key leaves a single best set.
+            expected.second?.let { assertEquals(label, ids(it).sorted(), ids(pick.seats).sorted()); uniqueCases++ }
         }
+        println("PROPERTY seats compared in $uniqueCases cases")
     }
 
-    /** (blocks, rows, alignment, spread) with the same definitions as pickSeats; rows from id / 100. */
+    /**
+     * Full key with the same definitions as pickSeats (rows from id / 100): blocks, rows, alignment,
+     * spread, first row, then minus the seats of each row from the front, then each row's center.
+     */
     private fun score(seats: List<Seat>): List<Int> {
         val byRow = seats.groupBy { (it.id / 100).toInt() }.toSortedMap()
         val blocks = byRow.values.sumOf { row -> val nums = row.map { it.seatNumber }.sorted(); 1 + nums.zipWithNext().count { (a, b) -> b != a + 1 } }
         val centers = byRow.values.map { row -> row.minOf { it.seatNumber } + row.maxOf { it.seatNumber } }
         val spread = byRow.values.sumOf { row -> row.maxOf { it.seatNumber } - row.minOf { it.seatNumber } }
-        return listOf(blocks, byRow.size, centers.zipWithNext { a, b -> kotlin.math.abs(a - b) }.sum(), spread)
+        return listOf(blocks, byRow.size, centers.zipWithNext { a, b -> kotlin.math.abs(a - b) }.sum(), spread, byRow.firstKey()) +
+            byRow.values.map { -it.size } + centers
     }
 
-    private fun bruteForce(rows: List<SeatRow>, n: Int): List<Int>? {
+    /** Best key, and its seats when no other set has the same key. */
+    private fun bruteForce(rows: List<SeatRow>, n: Int): Pair<List<Int>, List<Seat>?>? {
         var best: List<Int>? = null
+        var bestSeats: List<Seat>? = null
+        var ties = 0
         val cmp = Comparator<List<Int>> { a, b -> a.indices.firstOrNull { a[it] != b[it] }?.let { a[it].compareTo(b[it]) } ?: 0 }
         for (first in rows.indices) for (last in first until minOf(rows.size, first + n)) {
             // Every row of the run gives a seat: only runs that use all their rows count.
             fun dfsAll(r: Int, left: Int, chosen: List<Seat>) {
-                if (r > last) { if (left == 0) { val s = score(chosen); if (best == null || cmp.compare(s, best) < 0) best = s }; return }
+                if (r > last) { if (left == 0) {
+                    val s = score(chosen)
+                    val c = best?.let { cmp.compare(s, it) } ?: -1
+                    if (c < 0) { best = s; bestSeats = chosen; ties = 1 } else if (c == 0) ties++
+                }; return }
                 val free = rows[r].seats.filter { it.status == SeatStatus.AVAILABLE }
                 for (mask in 1 until (1 shl free.size)) {
                     if (Integer.bitCount(mask) > left) continue
@@ -208,7 +224,7 @@ class PickSeatsTest {
             }
             dfsAll(first, n, emptyList())
         }
-        return best
+        return best?.let { it to bestSeats.takeIf { ties == 1 } }
     }
 
     @Test
@@ -227,5 +243,12 @@ class PickSeatsTest {
             val times = (1..20).map { val t = System.nanoTime(); pickSeats(rows, 10); (System.nanoTime() - t) / 1e6 }
             println("TIMING $name N=10: avg %.2f ms, max %.2f ms".format(times.average(), times.max()))
         }
+    }
+
+    @Test
+    fun `a tie between two rows puts more seats in row A`() {
+        // A1-2 + B1 and A1 + B1-2: 2 blocks, alignment 1, spread 1 each. Row A gets two.
+        val pick = pickSeats(listOf(row(0, "1 2"), row(1, "1 2")), 3)
+        assertEquals(listOf(1L, 2L, 101L), ids(pick.seats))
     }
 }

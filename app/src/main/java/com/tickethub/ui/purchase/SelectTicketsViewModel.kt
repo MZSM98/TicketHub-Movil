@@ -212,7 +212,8 @@ data class SeatPick(val seats: List<Seat>, val together: Boolean)
  * seat. The best one has, in this order: fewer blocks of contiguous seats, fewer rows, rows better
  * lined up (sum of |center(row i) - center(row i + 1)|, a row's center being the middle of its first
  * and last chosen seat), smaller spread (last - first chosen seat, summed over rows), then the first
- * row in API order and the lowest center. One block in one row is `together`.
+ * row in API order, then more seats in the front row (API order), row by row, and finally the lowest
+ * center of each row from the front. One block in one row is `together`.
  *
  * Exact per run of rows: [rowOptions] gives each row's cheapest way (blocks, spread) to give k seats
  * around each center, and a dynamic program over the rows adds them, with the alignment as an L1
@@ -230,37 +231,49 @@ internal fun pickSeats(rows: List<SeatRow>, quantity: Int): SeatPick {
     val score = Score(quantity, maxSeat = all.maxOf { it.seatNumber })
     val options = free.map { rowOptions(it, quantity, score) }
 
-    var best: Pair<Int, Int>? = null // start row, rows
+    var bestEnd = -1
+    var bestRows = 0
     var bestKey: List<Long>? = null
-    for (start in rows.indices) {
-        val layers = runLayers(options, start, quantity, score)
-        layers.forEachIndexed { index, layer ->
-            val value = layer[quantity].minOrNull() ?: return@forEachIndexed
+    for (end in rows.indices) {
+        runLayers(options, end, quantity, score).forEachIndexed { index, layer ->
+            val value = layer[quantity].min()
             if (value >= INF) return@forEachIndexed
-            val key = listOf(score.blocks(value), index + 1L, score.alignment(value), score.spread(value), start.toLong())
+            val key = listOf(
+                score.blocks(value), index + 1L, score.alignment(value), score.spread(value), end - index.toLong(), score.front(value),
+            )
             if (bestKey == null || compareKeys(key, bestKey!!) < 0) {
                 bestKey = key
-                best = start to index + 1
+                bestEnd = end
+                bestRows = index + 1
             }
         }
     }
-    val (start, count) = best ?: return SeatPick(all.take(quantity), together = false)
-    val layers = runLayers(options, start, quantity, score).take(count)
+    if (bestKey == null) return SeatPick(all.take(quantity), together = false)
+    // From the front row back to the end row; on ties, the lowest center of each row in turn.
+    val layers = runLayers(options, bestEnd, quantity, score)
     val seats = mutableListOf<Seat>()
     var used = quantity
-    var center = layers.last()[used].indices.minBy { layers.last()[used][it] }
-    for (j in layers.indices.reversed()) {
-        val row = options[start + j]
+    var j = bestRows - 1
+    var center = layers[j][used].indices.minBy { layers[j][used][it] }
+    while (true) {
+        val row = options[bestEnd - j]
+        if (j == 0) {
+            seats += row.seats(used, center)
+            break
+        }
         val value = layers[j][used][center]
-        val (k, previous) = if (j == 0) used to -1 else (1 until used).firstNotNullOf { k ->
+        val (k, next) = (1 until used).firstNotNullOf { k ->
+            val own = row.cost[k][center]
+            if (own >= INF) return@firstNotNullOf null
             layers[j - 1][used - k].indices.firstOrNull { p ->
-                layers[j - 1][used - k][p] < INF && row.cost[k][center] < INF &&
-                    layers[j - 1][used - k][p] + score.alignWeight * abs(center - p) + row.cost[k][center] == value
+                layers[j - 1][used - k][p] < INF &&
+                    layers[j - 1][used - k][p] + score.alignWeight * abs(center - p) + own + score.frontCost(k, j) == value
             }?.let { k to it }
         }
-        seats.addAll(0, row.seats(k, center))
+        seats += row.seats(k, center)
         used -= k
-        center = previous
+        center = next
+        j--
     }
     return SeatPick(seats, together = bestKey!![0] == 1L)
 }
@@ -270,14 +283,25 @@ private const val INF = Long.MAX_VALUE / 4
 private fun compareKeys(a: List<Long>, b: List<Long>): Int =
     a.indices.firstOrNull { a[it] != b[it] }?.let { a[it].compareTo(b[it]) } ?: 0
 
-/** One number for (blocks, alignment, spread) of a run of rows; each part fits below the next weight. */
-private class Score(quantity: Int, maxSeat: Int) {
+/**
+ * One number for (blocks, alignment, spread, front) of a run of rows; each part fits below the next
+ * weight. `front` breaks ties: more seats in the front row (first in API order), then the next one.
+ * For layer d (rows from the end row of the run), a row giving k seats adds (quantity - k) * base^d.
+ */
+private class Score(private val quantity: Int, maxSeat: Int) {
     val centers = 2 * maxSeat + 1
-    val alignWeight = quantity.toLong() * maxSeat + 1
-    val blockWeight = alignWeight * (quantity.toLong() * centers + 1)
+    private val base = quantity + 1L
+    val spreadUnit = (1..quantity).fold(1L) { w, _ -> Math.multiplyExact(w, base) }
+    val alignWeight = Math.multiplyExact(spreadUnit, quantity.toLong() * maxSeat + 1)
+    val blockWeight = Math.multiplyExact(alignWeight, quantity.toLong() * centers + 1)
+    // Throws instead of overflowing for very long rows (about 300 seats or more with quantity = 10).
+    private val check = Math.multiplyExact(blockWeight, quantity + 1L)
+
     fun blocks(v: Long) = v / blockWeight
     fun alignment(v: Long) = v % blockWeight / alignWeight
-    fun spread(v: Long) = v % alignWeight
+    fun spread(v: Long) = v % alignWeight / spreadUnit
+    fun front(v: Long) = v % spreadUnit
+    fun frontCost(k: Int, layer: Int): Long = (quantity - k) * (1..layer).fold(1L) { w, _ -> w * base }
 }
 
 /**
@@ -349,7 +373,7 @@ private fun rowOptions(free: List<Seat>, quantity: Int, score: Score): RowOption
 }
 
 private fun offer(options: RowOptions, k: Int, blocks: Int, first: Int, last: Int, score: Score) {
-    val value = blocks * score.blockWeight + (last - first)
+    val value = blocks * score.blockWeight + (last - first) * score.spreadUnit
     val center = first + last
     if (value < options.cost[k][center]) {
         options.cost[k][center] = value
@@ -358,19 +382,27 @@ private fun offer(options: RowOptions, k: Int, blocks: Int, first: Int, last: In
     }
 }
 
-/** layers[j][used][center]: best score of rows start..start+j giving `used` seats, row start+j centered at center. */
-private fun runLayers(options: List<RowOptions>, start: Int, quantity: Int, score: Score): List<Array<LongArray>> {
+/**
+ * layers[j][used][center]: best score of rows end-j..end giving `used` seats, row end-j (the front one
+ * so far) centered at center.
+ */
+private fun runLayers(options: List<RowOptions>, end: Int, quantity: Int, score: Score): List<Array<LongArray>> {
     val layers = mutableListOf<Array<LongArray>>()
-    var layer = Array(quantity + 1) { k -> if (k == 0) LongArray(score.centers) { INF } else options[start].cost[k].copyOf() }
+    var layer = Array(quantity + 1) { k ->
+        if (k == 0) LongArray(score.centers) { INF }
+        else LongArray(score.centers) { c -> options[end].cost[k][c].let { if (it < INF) it + score.frontCost(k, 0) else INF } }
+    }
     layers += layer
-    for (row in start + 1 until minOf(options.size, start + quantity)) {
+    for (j in 1 until minOf(end + 1, quantity)) {
+        val row = options[end - j]
         val next = Array(quantity + 1) { LongArray(score.centers) { INF } }
         for (used in 1 until quantity) {
             val near = distanceTransform(layer[used], score.alignWeight)
             for (k in 1..quantity - used) {
-                val cost = options[row].cost[k]
+                val cost = row.cost[k]
+                val front = score.frontCost(k, j)
                 for (c in 0 until score.centers) {
-                    if (near[c] < INF && cost[c] < INF) next[used + k][c] = minOf(next[used + k][c], near[c] + cost[c])
+                    if (near[c] < INF && cost[c] < INF) next[used + k][c] = minOf(next[used + k][c], near[c] + cost[c] + front)
                 }
             }
         }
