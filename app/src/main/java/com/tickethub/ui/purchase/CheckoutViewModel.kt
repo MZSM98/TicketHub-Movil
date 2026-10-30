@@ -193,10 +193,10 @@ class CheckoutViewModel(
             "PAYMENT_ATTEMPTS_EXHAUSTED" -> s.copy(finished = e.toPurchaseText(), attemptsRemaining = 0)
             "RESERVATION_EXPIRED" -> s.copy(expired = true)
             "RESERVATION_NOT_ACTIVE", "RESERVATION_NOT_FOUND" -> s.copy(finished = e.toPurchaseText())
-            // 503 PAYMENT_GATEWAY_UNAVAILABLE: the user may try again. On the API branch
-            // feature/purchase-service each attempt carries its own idempotency key and a retry reuses
-            // the open attempt, so it should not charge twice; auditor api has not confirmed this yet,
-            // so it is not guaranteed.
+            // 503 PAYMENT_GATEWAY_UNAVAILABLE: the user may try again. auditor api confirmed with real
+            // requests that a retry after a 503 makes a single charge (TicketHub-API PR #7, commit
+            // bf8b2ae; purchase.yaml:57-63 on feature/purchase-service). PR #7 is not merged yet, so
+            // this holds only once it is.
             else -> s.copy(error = e.toPurchaseText())
         }
     }
