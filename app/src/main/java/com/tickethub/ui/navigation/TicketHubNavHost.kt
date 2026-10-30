@@ -55,10 +55,13 @@ data class ConfirmationRoute(
     val total: String,
     val currency: String,
     val createdAt: String,
+    val ticketsPending: Boolean,
 ) {
-    constructor(c: Confirmation) : this(c.purchaseId, c.eventTitle, c.zones, c.quantity, c.total.toPlainString(), c.currency, c.createdAt.toString())
+    constructor(c: Confirmation) : this(
+        c.purchaseId, c.eventTitle, c.zones, c.quantity, c.total.toPlainString(), c.currency, c.createdAt.toString(), c.ticketsPending,
+    )
 
-    fun toConfirmation() = Confirmation(purchaseId, eventTitle, zones, quantity, BigDecimal(total), currency, Instant.parse(createdAt))
+    fun toConfirmation() = Confirmation(purchaseId, eventTitle, zones, quantity, BigDecimal(total), currency, Instant.parse(createdAt), ticketsPending)
 }
 
 @Composable

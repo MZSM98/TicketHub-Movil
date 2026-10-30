@@ -3,6 +3,7 @@ package com.tickethub.ui.purchase
 import com.tickethub.R
 import com.tickethub.domain.model.ApiException
 import com.tickethub.domain.model.ReservationStatus
+import com.tickethub.domain.model.TicketIssuance
 import com.tickethub.ui.auth.UiText
 import com.tickethub.ui.events.FakeEventRepository
 import com.tickethub.ui.events.previewEvent
@@ -35,6 +36,13 @@ class CheckoutViewModelTest {
         assertEquals("General", c.zones)
         assertEquals(2, c.quantity)
         assertEquals(BigDecimal("1800.00"), c.total)
+    }
+
+    @Test
+    fun `pending ticket issuance is shown on the confirmation`() {
+        assertFalse(viewModel().apply { onPay() }.state.confirmation!!.ticketsPending)
+        purchases.pay = { paid().copy(ticketIssuance = TicketIssuance.PENDING, ticketIds = emptyList()) }
+        assertTrue(viewModel().apply { onPay() }.state.confirmation!!.ticketsPending)
     }
 
     @Test

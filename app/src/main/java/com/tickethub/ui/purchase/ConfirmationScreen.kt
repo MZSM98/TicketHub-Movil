@@ -40,6 +40,9 @@ fun ConfirmationScreen(confirmation: Confirmation, onEvents: () -> Unit) {
                 style = MaterialTheme.typography.titleMedium,
             )
             Text(stringResource(R.string.confirmation_date, formatEventDate(confirmation.createdAt)))
+            if (confirmation.ticketsPending) {
+                Text(stringResource(R.string.confirmation_tickets_pending), color = MaterialTheme.colorScheme.tertiary)
+            }
             Button(onClick = onEvents, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
                 Text(stringResource(R.string.back_to_events))
             }
@@ -53,6 +56,17 @@ private fun ConfirmationPreview() {
     TicketHubTheme {
         ConfirmationScreen(
             Confirmation(8001, "Noche de Rock Nacional", "VIP", 2, BigDecimal("5000.00"), "MXN", Instant.parse("2026-10-26T15:45:10Z")),
+            onEvents = {},
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ConfirmationPendingPreview() {
+    TicketHubTheme {
+        ConfirmationScreen(
+            Confirmation(8001, "Noche de Rock Nacional", "VIP", 2, BigDecimal("5000.00"), "MXN", Instant.parse("2026-10-26T15:45:10Z"), ticketsPending = true),
             onEvents = {},
         )
     }

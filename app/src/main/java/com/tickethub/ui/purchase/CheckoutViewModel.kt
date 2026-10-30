@@ -10,6 +10,7 @@ import com.tickethub.R
 import com.tickethub.domain.model.ApiException
 import com.tickethub.domain.model.Reservation
 import com.tickethub.domain.model.ReservationStatus
+import com.tickethub.domain.model.TicketIssuance
 import com.tickethub.domain.repository.EventRepository
 import com.tickethub.domain.repository.PurchaseRepository
 import com.tickethub.domain.repository.ReservationRepository
@@ -38,6 +39,8 @@ data class Confirmation(
     val total: BigDecimal,
     val currency: String,
     val createdAt: Instant,
+    /** `ticketIssuance: PENDING` (CU-09 EX1): paid, the tickets are still being issued. */
+    val ticketsPending: Boolean = false,
 )
 
 data class CheckoutUiState(
@@ -127,7 +130,11 @@ class CheckoutViewModel(
         viewModelScope.launch(context) {
             state = try {
                 val result = purchases.purchase(reservation.id, card.token)
-                state.copy(paying = false, confirmation = confirmation(reservation, result.purchase.id, result.purchase.total, result.purchase.createdAt))
+                state.copy(
+                    paying = false,
+                    confirmation = confirmation(reservation, result.purchase.id, result.purchase.total, result.purchase.createdAt)
+                        .copy(ticketsPending = result.ticketIssuance == TicketIssuance.PENDING),
+                )
             } catch (e: ApiException) {
                 if (e.code == "RESERVATION_ALREADY_PAID") alreadyPaid(reservation, e) else paymentFailed(e)
             } catch (e: IOException) {
@@ -150,6 +157,7 @@ class CheckoutViewModel(
         } catch (_: IOException) {
             return notice
         }
+        // Purchase has no ticketIssuance in the contract, so no pending notice here.
         return state.copy(paying = false, confirmation = confirmation(reservation, purchase.id, purchase.total, purchase.createdAt))
     }
 

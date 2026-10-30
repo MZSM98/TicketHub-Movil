@@ -82,4 +82,5 @@
     <string name="confirmation_quantity">Cantidad: %1$d</string>
     <string name="confirmation_total">Total pagado: %1$s</string>
     <string name="confirmation_date">Fecha: %1$s</string>
+    <string name="confirmation_tickets_pending">Tu pago quedó registrado. Los boletos se siguen emitiendo y aparecerán en unos momentos.</string>
 </resources>
