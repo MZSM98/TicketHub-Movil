@@ -236,10 +236,11 @@ internal fun pickSeats(rows: List<SeatRow>, quantity: Int): SeatPick {
     var bestKey: List<Long>? = null
     for (end in rows.indices) {
         runLayers(options, end, quantity, score).forEachIndexed { index, layer ->
-            val value = layer[quantity].min()
+            val c = layer.best(quantity)
+            val value = layer.main[quantity][c]
             if (value >= INF) return@forEachIndexed
             val key = listOf(
-                score.blocks(value), index + 1L, score.alignment(value), score.spread(value), end - index.toLong(), score.front(value),
+                score.blocks(value), index + 1L, score.alignment(value), score.spread(value), end - index.toLong(), layer.tie[quantity][c],
             )
             if (bestKey == null || compareKeys(key, bestKey!!) < 0) {
                 bestKey = key
@@ -254,20 +255,23 @@ internal fun pickSeats(rows: List<SeatRow>, quantity: Int): SeatPick {
     val seats = mutableListOf<Seat>()
     var used = quantity
     var j = bestRows - 1
-    var center = layers[j][used].indices.minBy { layers[j][used][it] }
+    var center = layers[j].best(used)
     while (true) {
         val row = options[bestEnd - j]
         if (j == 0) {
             seats += row.seats(used, center)
             break
         }
-        val value = layers[j][used][center]
+        val value = layers[j].main[used][center]
+        val tie = layers[j].tie[used][center]
         val (k, next) = (1 until used).firstNotNullOf { k ->
             val own = row.cost[k][center]
             if (own >= INF) return@firstNotNullOf null
-            layers[j - 1][used - k].indices.firstOrNull { p ->
-                layers[j - 1][used - k][p] < INF &&
-                    layers[j - 1][used - k][p] + score.alignWeight * abs(center - p) + own + score.frontCost(k, j) == value
+            val prev = layers[j - 1]
+            prev.main[used - k].indices.firstOrNull { p ->
+                prev.main[used - k][p] < INF &&
+                    prev.main[used - k][p] + score.alignWeight * abs(center - p) + own == value &&
+                    prev.tie[used - k][p] + score.frontCost(k, j) == tie
             }?.let { k to it }
         }
         seats += row.seats(k, center)
@@ -284,24 +288,44 @@ private fun compareKeys(a: List<Long>, b: List<Long>): Int =
     a.indices.firstOrNull { a[it] != b[it] }?.let { a[it].compareTo(b[it]) } ?: 0
 
 /**
- * One number for (blocks, alignment, spread, front) of a run of rows; each part fits below the next
- * weight. `front` breaks ties: more seats in the front row (first in API order), then the next one.
- * For layer d (rows from the end row of the run), a row giving k seats adds (quantity - k) * base^d.
+ * A run's score is a pair compared in order: `main` packs (blocks, alignment, spread), each part
+ * below the next weight; `tie` (front) breaks ties: more seats in the front row (first in API order),
+ * then the next one. For layer d (rows from the end row of the run), a row giving k seats adds
+ * (quantity - k) * (quantity + 1)^d to `tie`. Both stay far below Long.MAX_VALUE for any row length
+ * the contract allows (main is about quantity^3 * maxSeat^2, tie below (quantity + 1)^quantity).
  */
 private class Score(private val quantity: Int, maxSeat: Int) {
     val centers = 2 * maxSeat + 1
     private val base = quantity + 1L
-    val spreadUnit = (1..quantity).fold(1L) { w, _ -> Math.multiplyExact(w, base) }
-    val alignWeight = Math.multiplyExact(spreadUnit, quantity.toLong() * maxSeat + 1)
-    val blockWeight = Math.multiplyExact(alignWeight, quantity.toLong() * centers + 1)
-    // Throws instead of overflowing for very long rows (about 300 seats or more with quantity = 10).
-    private val check = Math.multiplyExact(blockWeight, quantity + 1L)
+    val alignWeight = quantity.toLong() * maxSeat + 1
+    val blockWeight = alignWeight * (quantity.toLong() * centers + 1)
 
     fun blocks(v: Long) = v / blockWeight
     fun alignment(v: Long) = v % blockWeight / alignWeight
-    fun spread(v: Long) = v % alignWeight / spreadUnit
-    fun front(v: Long) = v % spreadUnit
+    fun spread(v: Long) = v % alignWeight
     fun frontCost(k: Int, layer: Int): Long = (quantity - k) * (1..layer).fold(1L) { w, _ -> w * base }
+}
+
+/** main[used][center] and tie[used][center]: see [Score]; main >= INF means impossible. */
+private class Layer(quantity: Int, centers: Int) {
+    val main = Array(quantity + 1) { LongArray(centers) { INF } }
+    val tie = Array(quantity + 1) { LongArray(centers) }
+
+    fun offer(used: Int, c: Int, m: Long, t: Long) {
+        if (m < main[used][c] || (m == main[used][c] && t < tie[used][c])) {
+            main[used][c] = m
+            tie[used][c] = t
+        }
+    }
+
+    /** Lowest center with the best (main, tie). */
+    fun best(used: Int): Int {
+        var b = 0
+        for (c in 1 until main[used].size) {
+            if (main[used][c] < main[used][b] || (main[used][c] == main[used][b] && tie[used][c] < tie[used][b])) b = c
+        }
+        return b
+    }
 }
 
 /**
@@ -373,7 +397,7 @@ private fun rowOptions(free: List<Seat>, quantity: Int, score: Score): RowOption
 }
 
 private fun offer(options: RowOptions, k: Int, blocks: Int, first: Int, last: Int, score: Score) {
-    val value = blocks * score.blockWeight + (last - first) * score.spreadUnit
+    val value = blocks * score.blockWeight + (last - first)
     val center = first + last
     if (value < options.cost[k][center]) {
         options.cost[k][center] = value
@@ -383,26 +407,27 @@ private fun offer(options: RowOptions, k: Int, blocks: Int, first: Int, last: In
 }
 
 /**
- * layers[j][used][center]: best score of rows end-j..end giving `used` seats, row end-j (the front one
- * so far) centered at center.
+ * layers[j] at (used, center): best score of rows end-j..end giving `used` seats, row end-j (the front
+ * one so far) centered at center.
  */
-private fun runLayers(options: List<RowOptions>, end: Int, quantity: Int, score: Score): List<Array<LongArray>> {
-    val layers = mutableListOf<Array<LongArray>>()
-    var layer = Array(quantity + 1) { k ->
-        if (k == 0) LongArray(score.centers) { INF }
-        else LongArray(score.centers) { c -> options[end].cost[k][c].let { if (it < INF) it + score.frontCost(k, 0) else INF } }
+private fun runLayers(options: List<RowOptions>, end: Int, quantity: Int, score: Score): List<Layer> {
+    val layers = mutableListOf<Layer>()
+    var layer = Layer(quantity, score.centers)
+    for (k in 1..quantity) for (c in 0 until score.centers) {
+        val cost = options[end].cost[k][c]
+        if (cost < INF) layer.offer(k, c, cost, score.frontCost(k, 0))
     }
     layers += layer
     for (j in 1 until minOf(end + 1, quantity)) {
         val row = options[end - j]
-        val next = Array(quantity + 1) { LongArray(score.centers) { INF } }
+        val next = Layer(quantity, score.centers)
         for (used in 1 until quantity) {
-            val near = distanceTransform(layer[used], score.alignWeight)
+            val near = distanceTransform(layer, used, score.alignWeight)
             for (k in 1..quantity - used) {
                 val cost = row.cost[k]
                 val front = score.frontCost(k, j)
                 for (c in 0 until score.centers) {
-                    if (near[c] < INF && cost[c] < INF) next[used + k][c] = minOf(next[used + k][c], near[c] + cost[c] + front)
+                    if (near.main[used][c] < INF && cost[c] < INF) next.offer(used + k, c, near.main[used][c] + cost[c], near.tie[used][c] + front)
                 }
             }
         }
@@ -412,10 +437,15 @@ private fun runLayers(options: List<RowOptions>, end: Int, quantity: Int, score:
     return layers
 }
 
-/** out[c] = min over p of values[p] + weight * |c - p|. */
-private fun distanceTransform(values: LongArray, weight: Long): LongArray {
-    val out = values.copyOf()
-    for (c in 1 until out.size) if (out[c - 1] < INF) out[c] = minOf(out[c], out[c - 1] + weight)
-    for (c in out.size - 2 downTo 0) if (out[c + 1] < INF) out[c] = minOf(out[c], out[c + 1] + weight)
+/** At `used`: out(c) = min over p of (main(p) + weight * |c - p|, tie(p)), compared in order. */
+private fun distanceTransform(layer: Layer, used: Int, weight: Long): Layer {
+    val out = Layer(used, layer.main[used].size)
+    val m = layer.main[used]
+    val t = layer.tie[used]
+    for (c in m.indices) out.offer(used, c, m[c], t[c])
+    val om = out.main[used]
+    val ot = out.tie[used]
+    for (c in 1 until om.size) if (om[c - 1] < INF) out.offer(used, c, om[c - 1] + weight, ot[c - 1])
+    for (c in om.size - 2 downTo 0) if (om[c + 1] < INF) out.offer(used, c, om[c + 1] + weight, ot[c + 1])
     return out
 }

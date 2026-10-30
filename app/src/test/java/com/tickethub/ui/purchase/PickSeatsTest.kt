@@ -251,4 +251,30 @@ class PickSeatsTest {
         val pick = pickSeats(listOf(row(0, "1 2"), row(1, "1 2")), 3)
         assertEquals(listOf(1L, 2L, 101L), ids(pick.seats))
     }
+
+    private fun long(index: Int, free: (Int) -> Boolean) = SeatRow(
+        ('A' + index).toString(),
+        (1..500).map { Seat(index * 1000L + it, it, if (free(it)) SeatStatus.AVAILABLE else SeatStatus.SOLD) },
+    )
+
+    @Test
+    fun `rows of 500 seats with ten tickets do not overflow`() {
+        val full = pickSeats(listOf(long(0) { true }, long(1) { true }), 10)
+        assertEquals((1L..10L).toList(), ids(full.seats))
+        assertTrue(full.together)
+        val far = pickSeats(listOf(long(0) { it in 1..9 || it == 450 }), 10)
+        assertEquals((1L..9L).toList() + 450L, ids(far.seats))
+        assertFalse(far.together)
+    }
+
+    @Test
+    fun `rows of 500 seats line up a split across two rows`() {
+        // A: 1-9 and 450 free; B: 495-500 free. 1-9 + 450 is one row (2 blocks); the run A-B would
+        // also be 2 blocks but two rows, so the one row wins.
+        val rows = listOf(long(0) { it in 1..9 || it == 450 }, long(1) { it in 495..500 })
+        assertEquals((1L..9L).toList() + 450L, ids(pickSeats(rows, 10).seats))
+        // Only 491-500 free in the back row: one block wins over anything in row A.
+        val back = listOf(long(0) { it in 1..9 || it == 450 }, long(1) { it in 491..500 })
+        assertEquals((1491L..1500L).toList(), ids(pickSeats(back, 10).seats))
+    }
 }
