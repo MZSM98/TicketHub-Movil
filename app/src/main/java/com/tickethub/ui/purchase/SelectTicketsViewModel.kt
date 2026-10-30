@@ -47,8 +47,11 @@ data class SelectTicketsUiState(
     val canReserve: Boolean get() = zone != null && quantity in 1..maxQuantity && !submitting && seatsApart == null
 }
 
-/** [retried]: these seats already come from the one automatic retry after SEAT_UNAVAILABLE. */
-data class SeatsApart(val quantity: Int, val items: List<ReservationRequestItem>, val retried: Boolean = false)
+/**
+ * [zoneId] and [quantity]: the selection these seats were picked for (the retry uses them).
+ * [retried]: these seats already come from the one automatic retry after SEAT_UNAVAILABLE.
+ */
+data class SeatsApart(val zoneId: Long, val quantity: Int, val items: List<ReservationRequestItem>, val retried: Boolean = false)
 
 /**
  * One zone and a quantity per reservation. NUMBERED zones take seats from the seat map
@@ -105,7 +108,7 @@ class SelectTicketsViewModel(
      */
     fun onAcceptSeatsApart() {
         val apart = state.seatsApart ?: return
-        val zone = state.zone
+        val zone = (state.zones as? LoadState.Content)?.value?.firstOrNull { it.id == apart.zoneId }
         state = state.copy(seatsApart = null, submitting = true, error = null)
         val retry: (suspend () -> List<ReservationRequestItem>?)? =
             if (zone != null && !apart.retried) ({ pickNumbered(zone, apart.quantity, retried = true) }) else null
@@ -120,7 +123,7 @@ class SelectTicketsViewModel(
         if (pick.seats.size < quantity) throw ApiException(null, "SEAT_UNAVAILABLE", "Asiento ya no disponible")
         val items = pick.seats.map { ReservationRequestItem.NumberedSeat(it.id) }
         if (pick.together) return items
-        state = state.copy(submitting = false, seatsApart = SeatsApart(quantity, items, retried))
+        state = state.copy(submitting = false, seatsApart = SeatsApart(zone.id, quantity, items, retried))
         return null
     }
 

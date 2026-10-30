@@ -91,7 +91,7 @@ class SelectTicketsViewModelTest {
     @Test
     fun `seats not together ask first and do not reserve`() {
         val vm = askedApart()
-        assertEquals(SeatsApart(2, listOf(NumberedSeat(9002), NumberedSeat(9004))), vm.state.seatsApart)
+        assertEquals(SeatsApart(31, 2, listOf(NumberedSeat(9002), NumberedSeat(9004))), vm.state.seatsApart)
         assertTrue(reservations.created.isEmpty())
         assertFalse(vm.state.submitting)
         assertFalse(vm.state.canReserve)
@@ -146,7 +146,7 @@ class SelectTicketsViewModelTest {
         reservations.create = { throw taken }
         vm.onAcceptSeatsApart()
         assertEquals(1, reservations.created.size)
-        assertEquals(SeatsApart(2, listOf(NumberedSeat(9001), NumberedSeat(9005)), retried = true), vm.state.seatsApart)
+        assertEquals(SeatsApart(31, 2, listOf(NumberedSeat(9001), NumberedSeat(9005)), retried = true), vm.state.seatsApart)
         assertNull(vm.state.error)
         // Accepting again does not retry by itself any more.
         vm.onAcceptSeatsApart()
@@ -257,5 +257,19 @@ class SelectTicketsViewModelTest {
         assertEquals(listOf(NumberedSeat(9001), NumberedSeat(9002)), reservations.created.single())
         assertEquals(31L, vm.state.zoneId)
         assertEquals(2, vm.state.quantity)
+    }
+
+    @Test
+    fun `the retry after Continuar uses the zone from the notice`() {
+        val vm = askedApart()
+        val asked = mutableListOf<Long>()
+        events.seatMap = { asked += it; map(4, 5) }
+        var calls = 0
+        reservations.create = { if (calls++ == 0) throw taken else reservation() }
+        vm.onZoneSelected(32)
+        vm.onAcceptSeatsApart()
+        assertEquals(listOf(31L), asked)
+        assertEquals(listOf(NumberedSeat(9004), NumberedSeat(9005)), reservations.created.last())
+        assertEquals(5001L, vm.state.reservedId)
     }
 }

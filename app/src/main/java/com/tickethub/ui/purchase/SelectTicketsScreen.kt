@@ -183,7 +183,7 @@ private fun SelectTicketsSeatsApartPreview() {
             LoadState.Content(previewZones),
             zoneId = 31,
             quantity = 3,
-            seatsApart = SeatsApart(3, emptyList()),
+            seatsApart = SeatsApart(31, 3, emptyList()),
         )
         SelectTicketsContent(state, {}, {}, {}, {}, {}, {}, {}, {}, {})
     }
