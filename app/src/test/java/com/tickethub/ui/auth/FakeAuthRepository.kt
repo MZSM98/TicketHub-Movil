@@ -46,6 +46,7 @@ class FakeAuthRepository : AuthRepository {
         calls += "logout"
         session = false
     }
-    override suspend fun me() = user()
+    var meAnswer: suspend () -> User = { user() }
+    override suspend fun me() = meAnswer()
     override suspend fun changePassword(currentPassword: String, newPassword: String) = Unit
 }

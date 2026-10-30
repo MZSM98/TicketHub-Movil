@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.tickethub.domain.model.ApiException
 import com.tickethub.domain.model.Event
 import com.tickethub.domain.model.EventAvailability
+import com.tickethub.domain.model.Role
+import com.tickethub.domain.repository.AuthRepository
 import com.tickethub.domain.repository.EventRepository
 import java.io.IOException
 import kotlin.coroutines.CoroutineContext
@@ -22,15 +24,32 @@ data class EventDetail(val event: Event, val availability: LoadState<EventAvaila
 class EventDetailViewModel(
     private val eventId: Long,
     private val events: EventRepository,
+    private val auth: AuthRepository,
     private val context: CoroutineContext = Dispatchers.Main.immediate,
 ) : ViewModel() {
     var state by mutableStateOf<LoadState<EventDetail>>(LoadState.Loading)
+        private set
+
+    /**
+     * Comprar is only for buyers. The session keeps no role, so it comes from `GET /users/me`. Until
+     * that answers (or if it fails) the button stays: the API rejects a STAFF purchase with 403 anyway.
+     */
+    var showBuy by mutableStateOf(true)
         private set
 
     private var job: Job? = null
 
     init {
         load()
+        viewModelScope.launch(context) {
+            showBuy = try {
+                auth.me().role != Role.STAFF
+            } catch (_: ApiException) {
+                true
+            } catch (_: IOException) {
+                true
+            }
+        }
     }
 
     fun onRetry() = load()
