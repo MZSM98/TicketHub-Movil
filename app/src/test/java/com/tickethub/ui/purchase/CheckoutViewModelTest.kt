@@ -145,6 +145,59 @@ class CheckoutViewModelTest {
         assertTrue(vm.state.reservation is com.tickethub.ui.events.LoadState.Content)
     }
 
+    /** Holds the next GET /reservations/{id} until the returned gate completes. */
+    private fun holdReload(): CompletableDeferred<Unit> {
+        val gate = CompletableDeferred<Unit>()
+        reservations.get = { gate.await(); reservation(secondsRemaining = 300) }
+        return gate
+    }
+
+    @Test
+    fun `late foreground reload does not reopen a finished checkout`() {
+        val vm = viewModel()
+        val gate = holdReload()
+        vm.onForeground()
+        purchases.pay = { throw ApiException(402, "PAYMENT_ATTEMPTS_EXHAUSTED", "x", mapOf("attemptsRemaining" to 0L)) }
+        vm.onPay()
+        gate.complete(Unit)
+        assertEquals(UiText.Res(R.string.error_attempts_exhausted), vm.state.finished)
+        assertFalse(vm.state.canPay)
+    }
+
+    @Test
+    fun `late foreground reload does not revive an expired reservation`() {
+        reservations.get = { reservation(secondsRemaining = 10) }
+        val vm = viewModel()
+        val gate = holdReload()
+        vm.onForeground()
+        clock += 11_000
+        vm.onTick()
+        assertTrue(vm.state.expired)
+        gate.complete(Unit)
+        assertTrue(vm.state.expired)
+        assertFalse(vm.state.canPay)
+    }
+
+    @Test
+    fun `late foreground reload does not undo a confirmation or a cancel in flight`() {
+        val vm = viewModel()
+        var gate = holdReload()
+        vm.onForeground()
+        vm.onPay()
+        gate.complete(Unit)
+        assertEquals(8001L, vm.state.confirmation?.purchaseId)
+
+        val vm2 = viewModel()
+        gate = holdReload()
+        vm2.onForeground()
+        val cancelGate = CompletableDeferred<Unit>()
+        reservations.cancel = { cancelGate.await(); reservation(status = ReservationStatus.CANCELLED) }
+        vm2.onCancel()
+        gate.complete(Unit)
+        assertTrue(vm2.state.cancelling)
+        assertFalse(vm2.state.canPay)
+    }
+
     @Test
     fun `server says expired on pay`() {
         purchases.pay = { throw ApiException(410, "RESERVATION_EXPIRED", "Tiempo agotado") }

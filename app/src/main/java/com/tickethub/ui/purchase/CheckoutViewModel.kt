@@ -96,7 +96,7 @@ class CheckoutViewModel(
      */
     fun onForeground() {
         val current = (state.reservation as? LoadState.Content)?.value ?: return
-        if (state.expired || state.paying || state.cancelling || state.finished != null || state.confirmation != null) return
+        if (!canResync()) return
         viewModelScope.launch(context) {
             val reservation = try {
                 reservations.getReservation(current.id)
@@ -105,10 +105,15 @@ class CheckoutViewModel(
             } catch (_: IOException) {
                 return@launch
             }
-            if (state.paying || state.confirmation != null) return@launch
+            // The answer may arrive late: whatever happened meanwhile (paid, finished, expired,
+            // cancelling) wins over this older ACTIVE snapshot.
+            if (!canResync()) return@launch
             show(reservation)
         }
     }
+
+    private fun canResync() =
+        !(state.expired || state.paying || state.cancelling || state.finished != null || state.confirmation != null)
 
     fun onCardSelected(card: TestCard) {
         state = state.copy(card = card)
