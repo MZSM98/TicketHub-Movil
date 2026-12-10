@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <!-- Deployed Azure API Gateway (until HTTPS is configured). -->
+        <domain includeSubdomains="false">172.178.124.159</domain>
+    </domain-config>
+</network-security-config>

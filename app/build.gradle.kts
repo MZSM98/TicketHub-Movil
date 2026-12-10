@@ -5,10 +5,9 @@ plugins {
 }
 
 // API base URL per build type. Override with -Ptickethub.debugBaseUrl=... / -Ptickethub.releaseBaseUrl=...
-// or in ~/.gradle/gradle.properties. Debug: Prism mock on the host machine, seen from the emulator.
-// Release: placeholder until the API Gateway has a real HTTPS URL.
-val debugBaseUrl = providers.gradleProperty("tickethub.debugBaseUrl").getOrElse("http://10.0.2.2:4010/api/v1/")
-val releaseBaseUrl = providers.gradleProperty("tickethub.releaseBaseUrl").getOrElse("https://tickethub.invalid/api/v1/")
+// or in ~/.gradle/gradle.properties. Defaults to the deployed Azure API Gateway.
+val debugBaseUrl = providers.gradleProperty("tickethub.debugBaseUrl").getOrElse("http://172.178.124.159:8080/api/v1/")
+val releaseBaseUrl = providers.gradleProperty("tickethub.releaseBaseUrl").getOrElse("http://172.178.124.159:8080/api/v1/")
 
 android {
     namespace = "com.tickethub"
@@ -55,10 +54,16 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.browser)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
+    implementation(libs.mlkit.barcode.scanning)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
