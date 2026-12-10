@@ -7,6 +7,8 @@ import com.tickethub.data.remote.dto.CreateReservationRequestDto
 import com.tickethub.data.remote.dto.EventAvailabilityDto
 import com.tickethub.data.remote.dto.EventDto
 import com.tickethub.data.remote.dto.EventSalesDto
+import com.tickethub.data.remote.dto.ForgotPasswordRequestDto
+import com.tickethub.data.remote.dto.ForgotPasswordResponseDto
 import com.tickethub.data.remote.dto.LoginRequestDto
 import com.tickethub.data.remote.dto.LoginResponseDto
 import com.tickethub.data.remote.dto.PageDto
@@ -14,6 +16,7 @@ import com.tickethub.data.remote.dto.PurchaseDto
 import com.tickethub.data.remote.dto.RefreshTokenRequestDto
 import com.tickethub.data.remote.dto.RegisterBuyerRequestDto
 import com.tickethub.data.remote.dto.ReservationDto
+import com.tickethub.data.remote.dto.ResetPasswordRequestDto
 import com.tickethub.data.remote.dto.SeatMapDto
 import com.tickethub.data.remote.dto.TicketDto
 import com.tickethub.data.remote.dto.TokenPairDto
@@ -56,6 +59,12 @@ interface IdentityService {
     /** Same route as [logout], blocking: TokenRefresher revokes an unused rotated token with it. */
     @POST("auth/logout")
     fun revoke(@Body body: RefreshTokenRequestDto): Call<Unit>
+
+    @POST("auth/forgot-password")
+    suspend fun forgotPassword(@Body body: ForgotPasswordRequestDto): ForgotPasswordResponseDto
+
+    @POST("auth/reset-password")
+    suspend fun resetPassword(@Body body: ResetPasswordRequestDto): Response<Unit>
 
     @RequiresAuth
     @GET("users/me")

@@ -3,7 +3,21 @@
 
     <string name="login_title">Iniciar sesión</string>
     <string name="login_submit">Entrar</string>
+    <string name="login_forgot_password">¿Olvidaste tu contraseña?</string>
     <string name="login_go_register">¿No tiene cuenta? Regístrese</string>
+    <string name="forgot_title">Recuperar contraseña</string>
+    <string name="forgot_subtitle">Ingresa tu correo electrónico y te enviaremos un token para restablecer tu contraseña.</string>
+    <string name="forgot_send">Enviar instrucciones</string>
+    <string name="forgot_already_have_token">Ya tengo un token</string>
+    <string name="reset_title">Restablecer contraseña</string>
+    <string name="reset_token_hint">Revisa tu correo e ingresa el token de recuperación.</string>
+    <string name="field_reset_token">Token de recuperación</string>
+    <string name="error_token_invalid">El token debe tener al menos 10 caracteres</string>
+    <string name="reset_submit">Restablecer contraseña</string>
+    <string name="reset_resend">Reenviar token</string>
+    <string name="reset_success_title">Contraseña restablecida</string>
+    <string name="reset_success_body">Tu contraseña se actualizó y se cerraron las sesiones anteriores. Ya puedes iniciar sesión.</string>
+    <string name="reset_go_login">Ir a iniciar sesión</string>
     <string name="register_title">Crear cuenta</string>
     <string name="register_subtitle">Únete a TicketHub y descubre experiencias únicas.</string>
     <string name="register_submit">Registrarme</string>

@@ -14,9 +14,11 @@ import com.tickethub.data.remote.toApiException
 import com.tickethub.data.remote.dto.ChangePasswordRequestDto
 import com.tickethub.data.remote.dto.CreateCheckoutSessionRequestDto
 import com.tickethub.data.remote.dto.CreateReservationRequestDto
+import com.tickethub.data.remote.dto.ForgotPasswordRequestDto
 import com.tickethub.data.remote.dto.LoginRequestDto
 import com.tickethub.data.remote.dto.RefreshTokenRequestDto
 import com.tickethub.data.remote.dto.RegisterBuyerRequestDto
+import com.tickethub.data.remote.dto.ResetPasswordRequestDto
 import com.tickethub.data.remote.dto.ValidateTicketRequestDto
 import com.tickethub.data.toDomain
 import com.tickethub.data.toDto
@@ -140,6 +142,18 @@ class RemoteAuthRepository(
             val response = api.changePassword(ChangePasswordRequestDto(currentPassword, newPassword, refreshToken))
             if (response.isSuccessful) null else response.toApiException()
         }
+
+    override suspend fun forgotPassword(email: String): String =
+        apiCall { api.forgotPassword(ForgotPasswordRequestDto(email)) }.message
+
+    override suspend fun resetPassword(email: String, token: String, newPassword: String) {
+        requireValidPassword(newPassword, field = "newPassword")
+        val error = apiCall {
+            val response = api.resetPassword(ResetPasswordRequestDto(email, token, newPassword))
+            if (response.isSuccessful) null else response.toApiException()
+        }
+        if (error != null) throw error
+    }
 
     private fun noSession() =
         ApiException(null, "UNAUTHORIZED", "Sesión no válida o expirada, inicie sesión de nuevo")

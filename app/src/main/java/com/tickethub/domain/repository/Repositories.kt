@@ -59,6 +59,12 @@ interface AuthRepository {
 
     /** Other devices are logged out; this one keeps its session. Checks the new password limits before sending. */
     suspend fun changePassword(currentPassword: String, newPassword: String)
+
+    /** Public: sends password reset instructions if the email is registered. */
+    suspend fun forgotPassword(email: String): String
+
+    /** Public: resets the password with the emailed token and revokes active sessions. */
+    suspend fun resetPassword(email: String, token: String, newPassword: String)
 }
 
 interface EventRepository {

@@ -67,3 +67,16 @@ data class ChangePasswordRequestDto(
     /** This device's refresh token, kept valid; the server revokes all the others. */
     val refreshToken: String? = null,
 )
+
+@Serializable
+data class ForgotPasswordRequestDto(val email: String)
+
+@Serializable
+data class ForgotPasswordResponseDto(val message: String)
+
+@Serializable
+data class ResetPasswordRequestDto(
+    val email: String,
+    val token: String,
+    val newPassword: String,
+)
