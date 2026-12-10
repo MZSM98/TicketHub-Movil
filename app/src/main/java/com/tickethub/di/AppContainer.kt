@@ -22,7 +22,11 @@ import kotlinx.coroutines.SupervisorJob
  * Manual dependency wiring, created once by TicketHubApplication. Screens only see the
  * domain interfaces exposed here. [sessionStore] keeps the session across restarts.
  */
-class AppContainer(baseUrl: String, sessionStore: SessionStore? = null) {
+class AppContainer(
+    baseUrl: String,
+    sessionStore: SessionStore? = null,
+    private val onClearLocalCache: () -> Unit = {},
+) {
     private val client = ApiClient(baseUrl, TokenHolder(sessionStore))
 
     /** Work that must outlive any screen (the logout revocation). Lives as long as the app process. */
@@ -31,7 +35,9 @@ class AppContainer(baseUrl: String, sessionStore: SessionStore? = null) {
     /** Plain client (no token) for the image loader: the poster route is public. */
     val publicHttpClient: OkHttpClient get() = client.publicHttp
 
-    val authRepository: AuthRepository by lazy { RemoteAuthRepository(client.create(), client.tokens, client.refresher, appScope) }
+    val authRepository: AuthRepository by lazy {
+        RemoteAuthRepository(client.create(), client.tokens, client.refresher, appScope, onClearLocalCache)
+    }
     val eventRepository: EventRepository by lazy { RemoteEventRepository(client.create(), client.create()) }
     val reservationRepository: ReservationRepository by lazy { RemoteReservationRepository(client.create()) }
     val purchaseRepository: PurchaseRepository by lazy { RemotePurchaseRepository(client.create()) }

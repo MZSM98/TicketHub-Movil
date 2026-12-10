@@ -1,7 +1,9 @@
 package com.tickethub.data
 
+import com.tickethub.data.remote.dto.CheckoutSessionDto
 import com.tickethub.data.remote.dto.EventAvailabilityDto
 import com.tickethub.data.remote.dto.EventDto
+import com.tickethub.data.remote.dto.EventSalesDto
 import com.tickethub.data.remote.dto.PageDto
 import com.tickethub.data.remote.dto.PurchaseDto
 import com.tickethub.data.remote.dto.PurchaseResultDto
@@ -11,11 +13,17 @@ import com.tickethub.data.remote.dto.SeatMapDto
 import com.tickethub.data.remote.dto.TicketDto
 import com.tickethub.data.remote.dto.UserDto
 import com.tickethub.data.remote.dto.ValidationResultDto
+import com.tickethub.data.remote.dto.VerifyCheckoutSessionResponseDto
+import com.tickethub.domain.model.ApiException
+import com.tickethub.domain.model.CheckoutSession
+import com.tickethub.domain.model.DaySales
 import com.tickethub.domain.model.Event
 import com.tickethub.domain.model.EventAvailability
+import com.tickethub.domain.model.EventSales
 import com.tickethub.domain.model.Page
 import com.tickethub.domain.model.Purchase
 import com.tickethub.domain.model.PurchaseResult
+import com.tickethub.domain.model.PurchaseStatus
 import com.tickethub.domain.model.Reservation
 import com.tickethub.domain.model.ReservationItem
 import com.tickethub.domain.model.ReservationRequestItem
@@ -26,7 +34,9 @@ import com.tickethub.domain.model.Ticket
 import com.tickethub.domain.model.TicketValidation
 import com.tickethub.domain.model.User
 import com.tickethub.domain.model.Venue
+import com.tickethub.domain.model.VerifyCheckoutResult
 import com.tickethub.domain.model.ZoneAvailability
+import com.tickethub.domain.model.ZoneSales
 import java.math.BigDecimal
 import java.time.Instant
 
@@ -38,7 +48,7 @@ fun String.toInstant(): Instant = Instant.parse(this)
 
 fun <T, R> PageDto<T>.toDomain(map: (T) -> R) = Page(items.map(map), page, pageSize, totalItems, totalPages)
 
-fun UserDto.toDomain() = User(id, name, email, role, status, employerId, mustChangePassword)
+fun UserDto.toDomain() = User(id, name, email, role, status, employerId, mustChangePassword, organizationName)
 
 fun EventDto.toDomain() = Event(
     id = id,
@@ -96,12 +106,36 @@ fun PurchaseResultDto.toDomain() = PurchaseResult(
     ticketIds = ticketIds,
 )
 
+fun CheckoutSessionDto.toDomain() = CheckoutSession(
+    purchaseId = purchaseId,
+    reservationId = reservationId,
+    checkoutSessionId = checkoutSessionId,
+    checkoutUrl = checkoutUrl,
+    expiresAt = expiresAt.toInstant(),
+    total = total.toMoney(),
+    currency = currency,
+)
+
+fun VerifyCheckoutSessionResponseDto.toDomain(): VerifyCheckoutResult = when {
+    purchase != null && ticketIssuance != null -> VerifyCheckoutResult.Completed(
+        PurchaseResult(
+            purchase = purchase.toDomain(),
+            ticketIssuance = ticketIssuance,
+            ticketIds = ticketIds.orEmpty(),
+        ),
+    )
+    status == PurchaseStatus.CHECKOUT_PENDING || purchase?.status == PurchaseStatus.CHECKOUT_PENDING ->
+        VerifyCheckoutResult.Pending(purchaseId = purchaseId ?: purchase?.id, status = PurchaseStatus.CHECKOUT_PENDING)
+    else -> throw ApiException(null, "INVALID_RESPONSE", "Respuesta inesperada del servidor")
+}
+
 fun TicketDto.toDomain() = Ticket(
     id = id,
     purchaseId = purchaseId,
     status = status,
     usedAt = usedAt?.toInstant(),
     signedToken = signedToken,
+    accessGate = accessGate ?: zone.accessGate,
     eventId = event.id,
     eventTitle = event.title,
     eventStartsAt = event.startsAt.toInstant(),
@@ -121,4 +155,41 @@ fun ValidationResultDto.toDomain() = TicketValidation(
     rowLabel = ticket.rowLabel,
     seatNumber = ticket.seatNumber,
     usedAt = ticket.usedAt.toInstant(),
+)
+
+fun EventSalesDto.toDomain() = EventSales(
+    eventId = eventId,
+    currency = currency,
+    purchases = purchases,
+    ticketsSold = ticketsSold,
+    capacity = capacity,
+    occupancyRate = when {
+        occupancyRate <= 1.0 -> occupancyRate * 100.0
+        else -> occupancyRate
+    },
+    grossRevenue = grossRevenue.toMoney(),
+    byZone = byZone.map { z ->
+        val resolvedSold = z.sold ?: z.ticketsSold ?: 0
+        val rate = when {
+            z.occupancyRate != null -> if (z.occupancyRate <= 1.0) z.occupancyRate * 100.0 else z.occupancyRate
+            z.capacity > 0 -> resolvedSold * 100.0 / z.capacity
+            else -> 0.0
+        }
+        ZoneSales(
+            zoneId = z.zoneId,
+            zoneName = z.name ?: z.zoneName.orEmpty(),
+            capacity = z.capacity,
+            ticketsSold = resolvedSold,
+            occupancyRate = rate,
+            grossRevenue = (z.revenue ?: z.grossRevenue ?: "0.00").toMoney(),
+        )
+    },
+    byDay = byDay.map { d ->
+        DaySales(
+            date = d.date,
+            purchases = d.purchases,
+            ticketsSold = d.ticketsSold,
+            grossRevenue = (d.revenue ?: d.grossRevenue ?: "0.00").toMoney(),
+        )
+    },
 )

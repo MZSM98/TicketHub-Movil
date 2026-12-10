@@ -1,11 +1,13 @@
 package com.tickethub.domain.repository
 
+import com.tickethub.domain.model.CheckoutSession
 import com.tickethub.domain.model.Event
 import com.tickethub.domain.model.EventAvailability
 import com.tickethub.domain.model.EventFilter
+import com.tickethub.domain.model.EventSales
+import com.tickethub.domain.model.EventStatus
 import com.tickethub.domain.model.Page
 import com.tickethub.domain.model.Purchase
-import com.tickethub.domain.model.PurchaseResult
 import com.tickethub.domain.model.Reservation
 import com.tickethub.domain.model.ReservationRequestItem
 import com.tickethub.domain.model.Role
@@ -14,6 +16,7 @@ import com.tickethub.domain.model.Ticket
 import com.tickethub.domain.model.TicketStatus
 import com.tickethub.domain.model.TicketValidation
 import com.tickethub.domain.model.User
+import com.tickethub.domain.model.VerifyCheckoutResult
 import kotlinx.coroutines.flow.Flow
 
 // Every call throws ApiException when the API answers with an error (or the app rejects the
@@ -59,6 +62,9 @@ interface EventRepository {
 
     /** STAFF only (403 FORBIDDEN otherwise): events the caller can validate tickets for. */
     suspend fun staffEvents(): List<Event>
+
+    /** ORGANIZER only: events owned by the authenticated organizer. */
+    suspend fun organizerEvents(status: EventStatus? = null, page: Int = 1, pageSize: Int = 20): Page<Event>
 }
 
 interface ReservationRepository {
@@ -69,19 +75,26 @@ interface ReservationRepository {
 }
 
 interface PurchaseRepository {
-    /** [paymentMethodToken] comes from the payment provider SDK, or a Stripe test value like `pm_card_visa`. */
-    suspend fun purchase(reservationId: Long, paymentMethodToken: String): PurchaseResult
+    /** Creates a Stripe Checkout Session for an active reservation. */
+    suspend fun createCheckoutSession(reservationId: Long): CheckoutSession
+
+    /** Verifies a Stripe Checkout Session after the user returns from Chrome Custom Tabs. */
+    suspend fun verifyCheckoutSession(sessionId: String): VerifyCheckoutResult
 
     /** PAID purchases, newest first. */
     suspend fun myPurchases(page: Int = 1, pageSize: Int = 20): Page<Purchase>
 
     /** One of my purchases (owner only; 404 PURCHASE_NOT_FOUND). */
     suspend fun getPurchase(purchaseId: Long): Purchase
+
+    /** ORGANIZER only: sales KPIs, zone breakdown and daily breakdown for one event. */
+    suspend fun getEventSales(eventId: Long): EventSales
 }
 
 interface TicketRepository {
     suspend fun myTickets(status: TicketStatus? = null, eventId: Long? = null, page: Int = 1, pageSize: Int = 20): Page<Ticket>
     suspend fun getTicket(ticketId: String): Ticket
+    suspend fun getTicketQr(ticketId: String): ByteArray
 
     /** STAFF only. [qrToken] is the raw text read from the QR. */
     suspend fun validateTicket(eventId: Long, qrToken: String): TicketValidation

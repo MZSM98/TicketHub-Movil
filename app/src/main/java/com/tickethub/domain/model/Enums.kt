@@ -16,7 +16,7 @@ enum class SeatStatus { AVAILABLE, RESERVED, SOLD }
 
 enum class ReservationStatus { ACTIVE, CONFIRMED, CANCELLED, EXPIRED }
 
-enum class PurchaseStatus { PAID, DECLINED }
+enum class PurchaseStatus { CHECKOUT_PENDING, PAID, DECLINED }
 
 enum class TicketIssuance { ISSUED, PENDING }
 

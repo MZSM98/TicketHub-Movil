@@ -1,15 +1,16 @@
 package com.tickethub.data.remote.api
 
 import com.tickethub.data.remote.dto.ChangePasswordRequestDto
+import com.tickethub.data.remote.dto.CheckoutSessionDto
+import com.tickethub.data.remote.dto.CreateCheckoutSessionRequestDto
 import com.tickethub.data.remote.dto.CreateReservationRequestDto
 import com.tickethub.data.remote.dto.EventAvailabilityDto
 import com.tickethub.data.remote.dto.EventDto
+import com.tickethub.data.remote.dto.EventSalesDto
 import com.tickethub.data.remote.dto.LoginRequestDto
 import com.tickethub.data.remote.dto.LoginResponseDto
 import com.tickethub.data.remote.dto.PageDto
-import com.tickethub.data.remote.dto.ProcessPurchaseRequestDto
 import com.tickethub.data.remote.dto.PurchaseDto
-import com.tickethub.data.remote.dto.PurchaseResultDto
 import com.tickethub.data.remote.dto.RefreshTokenRequestDto
 import com.tickethub.data.remote.dto.RegisterBuyerRequestDto
 import com.tickethub.data.remote.dto.ReservationDto
@@ -19,8 +20,11 @@ import com.tickethub.data.remote.dto.TokenPairDto
 import com.tickethub.data.remote.dto.UserDto
 import com.tickethub.data.remote.dto.ValidateTicketRequestDto
 import com.tickethub.data.remote.dto.ValidationResultDto
+import com.tickethub.data.remote.dto.VerifyCheckoutSessionResponseDto
 import com.tickethub.domain.model.EventCategory
+import com.tickethub.domain.model.EventStatus
 import com.tickethub.domain.model.TicketStatus
+import okhttp3.ResponseBody
 import retrofit2.Call
 import retrofit2.Response
 import retrofit2.http.Body
@@ -89,6 +93,15 @@ interface CatalogService {
     @RequiresAuth
     @GET("staff/events")
     suspend fun staffEvents(): List<EventDto>
+
+    /** ORGANIZER only. */
+    @RequiresAuth
+    @GET("organizer/events")
+    suspend fun organizerEvents(
+        @Query("status") status: EventStatus? = null,
+        @Query("page") page: Int? = null,
+        @Query("pageSize") pageSize: Int? = null,
+    ): PageDto<EventDto>
 }
 
 /** inventory.yaml */
@@ -119,8 +132,12 @@ interface InventoryService {
 /** purchase.yaml */
 interface PurchaseService {
     @RequiresAuth
-    @POST("purchases")
-    suspend fun purchase(@Body body: ProcessPurchaseRequestDto): PurchaseResultDto
+    @POST("purchases/checkout-session")
+    suspend fun createCheckoutSession(@Body body: CreateCheckoutSessionRequestDto): CheckoutSessionDto
+
+    @RequiresAuth
+    @POST("purchases/checkout-session/{sessionId}/verify")
+    suspend fun verifyCheckoutSession(@Path("sessionId") sessionId: String): VerifyCheckoutSessionResponseDto
 
     @RequiresAuth
     @GET("purchases/me")
@@ -132,6 +149,11 @@ interface PurchaseService {
     @RequiresAuth
     @GET("purchases/{purchaseId}")
     suspend fun getPurchase(@Path("purchaseId") purchaseId: Long): PurchaseDto
+
+    /** ORGANIZER only. */
+    @RequiresAuth
+    @GET("events/{eventId}/sales")
+    suspend fun getEventSales(@Path("eventId") eventId: Long): EventSalesDto
 }
 
 /** ticket.yaml */
@@ -148,6 +170,10 @@ interface TicketService {
     @RequiresAuth
     @GET("tickets/{ticketId}")
     suspend fun getTicket(@Path("ticketId") ticketId: String): TicketDto
+
+    @RequiresAuth
+    @GET("tickets/{ticketId}/qr")
+    suspend fun getTicketQr(@Path("ticketId") ticketId: String): ResponseBody
 
     /** STAFF only. */
     @RequiresAuth

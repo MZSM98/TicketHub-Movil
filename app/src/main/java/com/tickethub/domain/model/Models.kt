@@ -20,6 +20,7 @@ data class User(
     /** Only for STAFF: id of the organizer that employs them. */
     val employerId: Long?,
     val mustChangePassword: Boolean,
+    val organizationName: String? = null,
 )
 
 data class Venue(val id: Long, val name: String, val address: String, val city: String)
@@ -121,6 +122,21 @@ data class PurchaseResult(
     val ticketIds: List<String>,
 )
 
+data class CheckoutSession(
+    val purchaseId: Long,
+    val reservationId: Long,
+    val checkoutSessionId: String,
+    val checkoutUrl: String,
+    val expiresAt: Instant,
+    val total: BigDecimal,
+    val currency: Currency,
+)
+
+sealed interface VerifyCheckoutResult {
+    data class Pending(val purchaseId: Long?, val status: PurchaseStatus = PurchaseStatus.CHECKOUT_PENDING) : VerifyCheckoutResult
+    data class Completed(val result: PurchaseResult) : VerifyCheckoutResult
+}
+
 data class Ticket(
     /** UUID. */
     val id: String,
@@ -129,6 +145,7 @@ data class Ticket(
     val usedAt: Instant?,
     /** Same value encoded in the QR, so the app can draw the QR itself. */
     val signedToken: String,
+    val accessGate: String? = null,
     val eventId: Long,
     val eventTitle: String,
     val eventStartsAt: Instant,
@@ -149,4 +166,32 @@ data class TicketValidation(
     val rowLabel: String?,
     val seatNumber: Int?,
     val usedAt: Instant,
+)
+
+data class ZoneSales(
+    val zoneId: Long,
+    val zoneName: String,
+    val capacity: Int,
+    val ticketsSold: Int,
+    val occupancyRate: Double,
+    val grossRevenue: BigDecimal,
+)
+
+data class DaySales(
+    val date: String,
+    val purchases: Int,
+    val ticketsSold: Int? = null,
+    val grossRevenue: BigDecimal,
+)
+
+data class EventSales(
+    val eventId: Long,
+    val currency: Currency,
+    val purchases: Int,
+    val ticketsSold: Int,
+    val capacity: Int,
+    val occupancyRate: Double,
+    val grossRevenue: BigDecimal,
+    val byZone: List<ZoneSales>,
+    val byDay: List<DaySales>,
 )

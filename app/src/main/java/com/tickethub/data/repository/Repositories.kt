@@ -12,9 +12,9 @@ import com.tickethub.data.remote.api.TicketService
 import com.tickethub.data.remote.apiCall
 import com.tickethub.data.remote.toApiException
 import com.tickethub.data.remote.dto.ChangePasswordRequestDto
+import com.tickethub.data.remote.dto.CreateCheckoutSessionRequestDto
 import com.tickethub.data.remote.dto.CreateReservationRequestDto
 import com.tickethub.data.remote.dto.LoginRequestDto
-import com.tickethub.data.remote.dto.ProcessPurchaseRequestDto
 import com.tickethub.data.remote.dto.RefreshTokenRequestDto
 import com.tickethub.data.remote.dto.RegisterBuyerRequestDto
 import com.tickethub.data.remote.dto.ValidateTicketRequestDto
@@ -22,6 +22,7 @@ import com.tickethub.data.toDomain
 import com.tickethub.data.toDto
 import com.tickethub.domain.model.ApiException
 import com.tickethub.domain.model.EventFilter
+import com.tickethub.domain.model.EventStatus
 import com.tickethub.domain.model.ReservationRequestItem
 import com.tickethub.domain.model.Role
 import com.tickethub.domain.model.TicketStatus
@@ -46,6 +47,7 @@ class RemoteAuthRepository(
     private val refresher: TokenRefresher,
     /** Outlives screens: the logout revocation must finish even if the caller's scope is cancelled. */
     private val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val onClearLocalCache: () -> Unit = {},
 ) : AuthRepository {
     override suspend fun register(name: String, email: String, password: String): User {
         requireValidPassword(password, field = "password")
@@ -58,8 +60,9 @@ class RemoteAuthRepository(
         if (user.role !in allowedRoles) {
             // Checked before saving anything, so a crash here cannot leave this session on the device.
             revokeQuietly(response.refreshToken)
-            throw ApiException(null, ROLE_NOT_SUPPORTED, "Esta aplicación es para compradores y personal de evento")
+            throw ApiException(null, ROLE_NOT_SUPPORTED, "Esta aplicación es para compradores, personal y organizadores")
         }
+        onClearLocalCache()
         tokens.set(Tokens(response.accessToken, response.refreshToken)) // saved on TokenHolder's background thread
         return user
     }
@@ -80,6 +83,7 @@ class RemoteAuthRepository(
     }
 
     override suspend fun logout() {
+        onClearLocalCache()
         val refreshToken = tokens.tokens?.refreshToken ?: return
         // Local first: if the app dies during the request, the user is still logged out.
         tokens.clear()
@@ -149,6 +153,9 @@ class RemoteEventRepository(
     override suspend fun getSeatMap(zoneId: Long) = apiCall { inventory.getSeatMap(zoneId) }.toDomain()
 
     override suspend fun staffEvents() = apiCall { catalog.staffEvents() }.map { it.toDomain() }
+
+    override suspend fun organizerEvents(status: EventStatus?, page: Int, pageSize: Int) =
+        apiCall { catalog.organizerEvents(status, page, pageSize) }.toDomain { it.toDomain() }
 }
 
 class RemoteReservationRepository(private val api: InventoryService) : ReservationRepository {
@@ -164,13 +171,18 @@ class RemoteReservationRepository(private val api: InventoryService) : Reservati
 }
 
 class RemotePurchaseRepository(private val api: PurchaseService) : PurchaseRepository {
-    override suspend fun purchase(reservationId: Long, paymentMethodToken: String) =
-        apiCall { api.purchase(ProcessPurchaseRequestDto(reservationId, paymentMethodToken)) }.toDomain()
+    override suspend fun createCheckoutSession(reservationId: Long) =
+        apiCall { api.createCheckoutSession(CreateCheckoutSessionRequestDto(reservationId)) }.toDomain()
+
+    override suspend fun verifyCheckoutSession(sessionId: String) =
+        apiCall { api.verifyCheckoutSession(sessionId) }.toDomain()
 
     override suspend fun myPurchases(page: Int, pageSize: Int) =
         apiCall { api.myPurchases(page, pageSize) }.toDomain { it.toDomain() }
 
     override suspend fun getPurchase(purchaseId: Long) = apiCall { api.getPurchase(purchaseId) }.toDomain()
+
+    override suspend fun getEventSales(eventId: Long) = apiCall { api.getEventSales(eventId) }.toDomain()
 }
 
 class RemoteTicketRepository(private val api: TicketService) : TicketRepository {
@@ -178,6 +190,9 @@ class RemoteTicketRepository(private val api: TicketService) : TicketRepository 
         apiCall { api.myTickets(status, eventId, page, pageSize) }.toDomain { it.toDomain() }
 
     override suspend fun getTicket(ticketId: String) = apiCall { api.getTicket(ticketId) }.toDomain()
+
+    override suspend fun getTicketQr(ticketId: String): ByteArray =
+        apiCall { withContext(Dispatchers.IO) { api.getTicketQr(ticketId).use { it.bytes() } } }
 
     override suspend fun validateTicket(eventId: Long, qrToken: String) =
         apiCall { api.validate(ValidateTicketRequestDto(eventId, qrToken)) }.toDomain()

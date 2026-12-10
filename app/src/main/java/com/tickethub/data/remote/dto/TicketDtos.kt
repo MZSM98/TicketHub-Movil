@@ -15,6 +15,7 @@ data class TicketDto(
     val usedAt: String? = null,
     val qrImageUrl: String,
     val signedToken: String,
+    val accessGate: String? = null,
     val event: TicketEventDto,
     val zone: TicketZoneDto,
     val seat: TicketSeatDto? = null,
@@ -32,7 +33,7 @@ data class TicketEventDto(
 )
 
 @Serializable
-data class TicketZoneDto(val id: Long, val name: String, val type: ZoneType)
+data class TicketZoneDto(val id: Long, val name: String, val type: ZoneType, val accessGate: String? = null)
 
 @Serializable
 data class TicketSeatDto(val id: Long, val rowLabel: String, val seatNumber: Int)
