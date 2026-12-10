@@ -11,6 +11,7 @@ import com.tickethub.data.remote.dto.PurchaseResultDto
 import com.tickethub.data.remote.dto.ReservationDto
 import com.tickethub.data.remote.dto.TicketDto
 import com.tickethub.data.remote.dto.VerifyCheckoutSessionResponseDto
+import com.tickethub.domain.model.AgeRestriction
 import com.tickethub.domain.model.EventCategory
 import com.tickethub.domain.model.PurchaseStatus
 import com.tickethub.domain.model.ReservationRequestItem
@@ -218,5 +219,22 @@ class ContractJsonTest {
         assertEquals(24, day.purchases)
         assertNull(day.ticketsSold)
         assertEquals(BigDecimal("90000.00"), day.grossRevenue)
+    }
+
+    @Test
+    fun `event and user optional metadata from PR 19 map cleanly`() {
+        val eventBody = """
+            {"items":[{"id":1,"organizerId":3,"title":"El Rey León","description":"Musical.",
+              "category":"THEATER","startsAt":"2026-12-11T02:00:00Z","doorsOpenAt":"2026-12-11T01:30:00Z",
+              "endsAt":"2026-12-11T04:30:00Z","ageRestriction":"AGE_18_PLUS","lineup":null,
+              "accessPolicy":"No cámaras","status":"PUBLISHED","posterUrl":null,
+              "venue":{"id":1,"name":"Teatro Telcel","address":"Lago Zurich #245","city":"CDMX","state":"México","accessNotes":"Acceso Norte"},
+              "createdAt":"2026-12-07T08:41:18Z","updatedAt":"2026-12-10T18:22:44Z"}],
+             "page":1,"pageSize":20,"totalItems":1,"totalPages":1}
+        """.trimIndent()
+        val event = json.decodeFromString<PageDto<EventDto>>(eventBody).toDomain { it.toDomain() }.items.single()
+        assertEquals(AgeRestriction.AGE_18_PLUS, event.ageRestriction)
+        assertEquals("No cámaras", event.accessPolicy)
+        assertEquals("Acceso Norte", event.venue.accessNotes)
     }
 }

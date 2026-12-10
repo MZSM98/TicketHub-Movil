@@ -26,8 +26,15 @@ class FakeAuthRepository : AuthRepository {
     /** Suspends login until completed, to observe the loading state. */
     fun holdLogin(): CompletableDeferred<User> = CompletableDeferred<User>().also { gate -> loginAnswer = { gate.await() } }
 
-    override suspend fun register(name: String, email: String, password: String): User {
-        calls += "register $name $email $password"
+    override suspend fun register(
+        name: String,
+        email: String,
+        password: String,
+        phone: String?,
+        birthDate: String?,
+        acceptedTerms: Boolean?,
+    ): User {
+        calls += "register $name $email $password ${phone ?: "-"} ${birthDate ?: "-"} ${acceptedTerms ?: false}"
         return registerAnswer()
     }
 

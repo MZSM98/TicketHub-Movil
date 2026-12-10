@@ -14,10 +14,9 @@ import com.tickethub.domain.model.ZoneAvailability
 import com.tickethub.domain.model.ZoneType
 import com.tickethub.ui.auth.UiText
 import com.tickethub.ui.events.FakeEventRepository
+import com.tickethub.ui.events.LoadState
 import java.io.IOException
 import java.math.BigDecimal
-import kotlin.coroutines.CoroutineContext
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,7 +28,21 @@ class SelectTicketsViewModelTest {
     private val vip = ZoneAvailability(31, "VIP", ZoneType.NUMBERED, BigDecimal("2500.00"), Currency.MXN, 100, 3, false)
     private val general = ZoneAvailability(32, "General", ZoneType.GENERAL, BigDecimal("900.00"), Currency.MXN, 2000, 500, false)
     private val soldOut = general.copy(id = 33, available = 0, soldOut = true)
-    private val events = FakeEventRepository().apply { availability = { EventAvailability(12, false, listOf(vip, general, soldOut)) } }
+    private val vipRows = listOf(
+        SeatRow(
+            "A",
+            listOf(
+                Seat(9001, 1, SeatStatus.SOLD),
+                Seat(9002, 2, SeatStatus.AVAILABLE),
+                Seat(9003, 3, SeatStatus.RESERVED),
+                Seat(9004, 4, SeatStatus.AVAILABLE),
+            ),
+        ),
+    )
+    private val events = FakeEventRepository().apply {
+        availability = { EventAvailability(12, false, listOf(vip, general, soldOut)) }
+        seatMap = { SeatMap(31, 12, "VIP", BigDecimal("2500.00"), Currency.MXN, vipRows) }
+    }
     private val reservations = FakeReservationRepository()
     private fun viewModel() = SelectTicketsViewModel(12, events, reservations, Dispatchers.Unconfined, Dispatchers.Unconfined)
 
@@ -45,7 +58,7 @@ class SelectTicketsViewModelTest {
 
     @Test
     fun `sold out zones are not offered`() {
-        val zones = (viewModel().state.zones as com.tickethub.ui.events.LoadState.Content).value
+        val zones = (viewModel().state.zones as LoadState.Content).value
         assertEquals(listOf(vip, general), zones)
     }
 
@@ -55,115 +68,71 @@ class SelectTicketsViewModelTest {
         vm.onZoneSelected(32)
         vm.onQuantityChange(50)
         assertEquals(10, vm.state.quantity)
-        vm.onZoneSelected(31)
-        vm.onQuantityChange(50)
-        assertEquals(3, vm.state.quantity)
     }
 
     @Test
-    fun `numbered zone reserves the first free seats`() {
-        events.seatMap = {
-            SeatMap(31, 12, "VIP", BigDecimal("2500.00"), Currency.MXN, listOf(
-                SeatRow("A", listOf(Seat(9001, 1, SeatStatus.SOLD), Seat(9002, 2, SeatStatus.AVAILABLE), Seat(9003, 3, SeatStatus.AVAILABLE))),
-            ))
-        }
+    fun `numbered zone loads seat map and lets buyer choose exact seats`() {
         val vm = viewModel()
         vm.onZoneSelected(31)
-        vm.onQuantityChange(2)
+        assertTrue(vm.state.seatMap is LoadState.Content)
+        assertFalse(vm.state.canReserve)
+
+        // Sold or reserved seats cannot be toggled
+        vm.onSeatToggled(Seat(9001, 1, SeatStatus.SOLD))
+        vm.onSeatToggled(Seat(9003, 3, SeatStatus.RESERVED))
+        assertTrue(vm.state.selectedSeatIds.isEmpty())
+
+        // Buyer picks A-4 then A-2 (ordered by row/seatNumber on submit)
+        vm.onSeatToggled(Seat(9004, 4, SeatStatus.AVAILABLE))
+        vm.onSeatToggled(Seat(9002, 2, SeatStatus.AVAILABLE))
+        assertEquals(listOf("A-2", "A-4"), vm.selectedSeatLabels())
+        assertTrue(vm.state.canReserve)
+
         vm.onReserve()
-        assertEquals(listOf(NumberedSeat(9002), NumberedSeat(9003)), reservations.created.single())
-    }
-
-    private fun seatsApart() {
-        // Free 2 and 4 in one row: no 2 together.
-        events.seatMap = {
-            SeatMap(31, 12, "VIP", BigDecimal("2500.00"), Currency.MXN, listOf(
-                SeatRow("A", listOf(Seat(9001, 1, SeatStatus.SOLD), Seat(9002, 2, SeatStatus.AVAILABLE), Seat(9003, 3, SeatStatus.SOLD), Seat(9004, 4, SeatStatus.AVAILABLE))),
-            ))
-        }
-    }
-
-    private fun askedApart(): SelectTicketsViewModel {
-        seatsApart()
-        return viewModel().apply { onZoneSelected(31); onQuantityChange(2); onReserve() }
+        assertEquals(listOf(NumberedSeat(9002), NumberedSeat(9004)), reservations.created.single())
+        assertEquals(5001L, vm.state.reservedId)
     }
 
     @Test
-    fun `seats not together ask first and do not reserve`() {
-        val vm = askedApart()
-        assertEquals(SeatsApart(31, 2, listOf(NumberedSeat(9002), NumberedSeat(9004))), vm.state.seatsApart)
-        assertTrue(reservations.created.isEmpty())
-        assertFalse(vm.state.submitting)
+    fun `numbered zone with empty seat map shows empty state and disables reserve`() {
+        events.seatMap = { SeatMap(31, 12, "VIP", BigDecimal("2500.00"), Currency.MXN, emptyList()) }
+        val vm = viewModel()
+        vm.onZoneSelected(31)
+        assertTrue(vm.state.seatMap is LoadState.Empty)
         assertFalse(vm.state.canReserve)
     }
 
     @Test
-    fun `Continuar reserves the seats apart`() {
-        val vm = askedApart()
-        vm.onAcceptSeatsApart()
-        assertEquals(listOf(NumberedSeat(9002), NumberedSeat(9004)), reservations.created.single())
-        assertNull(vm.state.seatsApart)
-        assertEquals(5001L, vm.state.reservedId)
-        assertFalse(vm.state.seatsChanged)
+    fun `cannot select more than 10 seats`() {
+        val manySeats = (1..12).map { Seat(9000L + it, it, SeatStatus.AVAILABLE) }
+        events.seatMap = { SeatMap(31, 12, "VIP", BigDecimal("2500.00"), Currency.MXN, listOf(SeatRow("A", manySeats))) }
+        val vm = viewModel()
+        vm.onZoneSelected(31)
+        manySeats.take(10).forEach { vm.onSeatToggled(it) }
+        assertEquals(10, vm.state.selectedSeatIds.size)
+        vm.onSeatToggled(manySeats[10])
+        assertEquals(10, vm.state.selectedSeatIds.size)
+        assertEquals(UiText.Res(R.string.error_too_many_tickets), vm.state.error)
     }
 
     @Test
-    fun `Elegir otra cantidad closes without reserving`() {
-        val vm = askedApart()
-        vm.onDismissSeatsApart()
-        assertNull(vm.state.seatsApart)
-        assertTrue(reservations.created.isEmpty())
-        assertTrue(vm.state.canReserve)
-        vm.onQuantityChange(1)
-        assertEquals(1, vm.state.quantity)
-    }
+    fun `seat unavailable reloads availability and seat map and drops taken seats`() {
+        val vm = viewModel()
+        vm.onZoneSelected(31)
+        vm.onSeatToggled(Seat(9002, 2, SeatStatus.AVAILABLE))
+        vm.onSeatToggled(Seat(9004, 4, SeatStatus.AVAILABLE))
 
-    private val taken = ApiException(409, "SEAT_UNAVAILABLE", "Asiento ya no disponible")
+        events.seatMap = {
+            SeatMap(
+                31, 12, "VIP", BigDecimal("2500.00"), Currency.MXN,
+                listOf(SeatRow("A", listOf(Seat(9002, 2, SeatStatus.SOLD), Seat(9004, 4, SeatStatus.AVAILABLE)))),
+            )
+        }
+        reservations.create = { throw ApiException(409, "SEAT_UNAVAILABLE", "Asiento ya no disponible") }
+        vm.onReserve()
 
-    private fun map(vararg free: Int) = SeatMap(31, 12, "VIP", BigDecimal("2500.00"), Currency.MXN, listOf(
-        SeatRow("A", (1..5).map { Seat(9000L + it, it, if (it in free) SeatStatus.AVAILABLE else SeatStatus.SOLD) }),
-    ))
-
-    @Test
-    fun `a seat taken after Continuar picks again and reserves seats now together`() {
-        val vm = askedApart()
-        events.seatMap = { map(4, 5) }
-        var calls = 0
-        reservations.create = { if (calls++ == 0) throw taken else reservation() }
-        vm.onAcceptSeatsApart()
-        assertEquals(listOf(NumberedSeat(9004), NumberedSeat(9005)), reservations.created.last())
-        assertEquals(2, reservations.created.size)
-        assertEquals(5001L, vm.state.reservedId)
-        assertTrue(vm.state.seatsChanged)
-        vm.onReservedHandled()
-        assertFalse(vm.state.seatsChanged)
-    }
-
-    @Test
-    fun `a seat taken after Continuar asks again when the new seats are apart`() {
-        val vm = askedApart()
-        events.seatMap = { map(1, 5) }
-        reservations.create = { throw taken }
-        vm.onAcceptSeatsApart()
-        assertEquals(1, reservations.created.size)
-        assertEquals(SeatsApart(31, 2, listOf(NumberedSeat(9001), NumberedSeat(9005)), retried = true), vm.state.seatsApart)
-        assertNull(vm.state.error)
-        // Accepting again does not retry by itself any more.
-        vm.onAcceptSeatsApart()
-        assertEquals(2, reservations.created.size)
         assertEquals(UiText.Res(R.string.error_seat_unavailable), vm.state.error)
-    }
-
-    @Test
-    fun `a second SEAT_UNAVAILABLE shows the error without more retries`() {
-        val vm = askedApart()
-        events.seatMap = { map(4, 5) }
-        reservations.create = { throw taken }
-        vm.onAcceptSeatsApart()
-        assertEquals(2, reservations.created.size)
-        assertEquals(UiText.Res(R.string.error_seat_unavailable), vm.state.error)
-        assertNull(vm.state.seatsApart)
-        assertFalse(vm.state.submitting)
+        assertEquals(setOf(9004L), vm.state.selectedSeatIds)
     }
 
     @Test
@@ -182,7 +151,10 @@ class SelectTicketsViewModelTest {
     fun `active reservation can be cancelled and the new one created`() {
         var first = true
         reservations.create = {
-            if (first) { first = false; throw ApiException(409, "ACTIVE_RESERVATION_EXISTS", "x", mapOf("reservationId" to 4990L)) }
+            if (first) {
+                first = false
+                throw ApiException(409, "ACTIVE_RESERVATION_EXISTS", "x", mapOf("reservationId" to 4990L))
+            }
             reservation(id = 5002)
         }
         val vm = viewModel()
@@ -222,54 +194,5 @@ class SelectTicketsViewModelTest {
         reservations.create = { throw IOException() }
         vm.onReserve()
         assertEquals(UiText.Res(R.string.error_network), vm.state.error)
-    }
-
-    /** Holds dispatched work until [runAll], so a test can act while seats are being picked. */
-    private class QueueDispatcher : CoroutineDispatcher() {
-        private val tasks = ArrayDeque<Runnable>()
-        override fun dispatch(context: CoroutineContext, block: Runnable) {
-            tasks += block
-        }
-        fun runAll() {
-            while (tasks.isNotEmpty()) tasks.removeFirst().run()
-        }
-    }
-
-    @Test
-    fun `zone and quantity are locked while seats are being picked`() {
-        events.seatMap = {
-            SeatMap(31, 12, "VIP", BigDecimal("2500.00"), Currency.MXN, listOf(
-                SeatRow("A", listOf(Seat(9001, 1, SeatStatus.AVAILABLE), Seat(9002, 2, SeatStatus.AVAILABLE), Seat(9003, 3, SeatStatus.AVAILABLE))),
-            ))
-        }
-        val compute = QueueDispatcher()
-        val vm = SelectTicketsViewModel(12, events, reservations, Dispatchers.Unconfined, compute)
-        vm.onZoneSelected(31)
-        vm.onQuantityChange(2)
-        vm.onReserve()
-        assertTrue(vm.state.submitting)
-        assertTrue(reservations.created.isEmpty())
-        vm.onZoneSelected(32)
-        vm.onQuantityChange(3)
-        assertEquals(31L, vm.state.zoneId)
-        assertEquals(2, vm.state.quantity)
-        compute.runAll()
-        assertEquals(listOf(NumberedSeat(9001), NumberedSeat(9002)), reservations.created.single())
-        assertEquals(31L, vm.state.zoneId)
-        assertEquals(2, vm.state.quantity)
-    }
-
-    @Test
-    fun `the retry after Continuar uses the zone from the notice`() {
-        val vm = askedApart()
-        val asked = mutableListOf<Long>()
-        events.seatMap = { asked += it; map(4, 5) }
-        var calls = 0
-        reservations.create = { if (calls++ == 0) throw taken else reservation() }
-        vm.onZoneSelected(32)
-        vm.onAcceptSeatsApart()
-        assertEquals(listOf(31L), asked)
-        assertEquals(listOf(NumberedSeat(9004), NumberedSeat(9005)), reservations.created.last())
-        assertEquals(5001L, vm.state.reservedId)
     }
 }
