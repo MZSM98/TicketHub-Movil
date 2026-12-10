@@ -8,6 +8,8 @@ enum class UserStatus { ACTIVE, SUSPENDED }
 
 enum class EventCategory { CONCERT, RECITAL, FESTIVAL, THEATER, SPORTS, OTHER }
 
+enum class AgeRestriction { ALL_AGES, AGE_13_PLUS, AGE_16_PLUS, AGE_18_PLUS }
+
 enum class EventStatus { DRAFT, PUBLISHED, CANCELLED }
 
 enum class ZoneType { NUMBERED, GENERAL }

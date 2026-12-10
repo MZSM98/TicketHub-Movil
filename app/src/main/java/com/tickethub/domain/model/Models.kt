@@ -21,9 +21,19 @@ data class User(
     val employerId: Long?,
     val mustChangePassword: Boolean,
     val organizationName: String? = null,
+    val phone: String? = null,
+    val birthDate: String? = null,
+    val acceptedTermsAt: Instant? = null,
 )
 
-data class Venue(val id: Long, val name: String, val address: String, val city: String)
+data class Venue(
+    val id: Long,
+    val name: String,
+    val address: String,
+    val city: String,
+    val state: String? = null,
+    val accessNotes: String? = null,
+)
 
 data class Event(
     val id: Long,
@@ -34,6 +44,11 @@ data class Event(
     val status: EventStatus,
     val posterUrl: String?,
     val venue: Venue,
+    val doorsOpenAt: Instant? = null,
+    val endsAt: Instant? = null,
+    val ageRestriction: AgeRestriction? = null,
+    val lineup: String? = null,
+    val accessPolicy: String? = null,
 )
 
 /** Filters of `GET /events`. Null means "not filtered". */

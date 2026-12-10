@@ -49,9 +49,18 @@ class RemoteAuthRepository(
     private val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val onClearLocalCache: () -> Unit = {},
 ) : AuthRepository {
-    override suspend fun register(name: String, email: String, password: String): User {
+    override suspend fun register(
+        name: String,
+        email: String,
+        password: String,
+        phone: String?,
+        birthDate: String?,
+        acceptedTerms: Boolean?,
+    ): User {
         requireValidPassword(password, field = "password")
-        return apiCall { api.register(RegisterBuyerRequestDto(name, email, password)) }.toDomain()
+        return apiCall {
+            api.register(RegisterBuyerRequestDto(name, email, password, phone, birthDate, acceptedTerms))
+        }.toDomain()
     }
 
     override suspend fun login(email: String, password: String, allowedRoles: Set<Role>): User {

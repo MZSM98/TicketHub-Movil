@@ -48,7 +48,19 @@ fun String.toInstant(): Instant = Instant.parse(this)
 
 fun <T, R> PageDto<T>.toDomain(map: (T) -> R) = Page(items.map(map), page, pageSize, totalItems, totalPages)
 
-fun UserDto.toDomain() = User(id, name, email, role, status, employerId, mustChangePassword, organizationName)
+fun UserDto.toDomain() = User(
+    id = id,
+    name = name,
+    email = email,
+    role = role,
+    status = status,
+    employerId = employerId,
+    mustChangePassword = mustChangePassword,
+    organizationName = organizationName,
+    phone = phone,
+    birthDate = birthDate,
+    acceptedTermsAt = acceptedTermsAt?.let { runCatching { it.toInstant() }.getOrNull() },
+)
 
 fun EventDto.toDomain() = Event(
     id = id,
@@ -58,7 +70,12 @@ fun EventDto.toDomain() = Event(
     startsAt = startsAt.toInstant(),
     status = status,
     posterUrl = posterUrl,
-    venue = Venue(venue.id, venue.name, venue.address, venue.city),
+    venue = Venue(venue.id, venue.name, venue.address, venue.city, venue.state, venue.accessNotes),
+    doorsOpenAt = doorsOpenAt?.let { runCatching { it.toInstant() }.getOrNull() },
+    endsAt = endsAt?.let { runCatching { it.toInstant() }.getOrNull() },
+    ageRestriction = ageRestriction,
+    lineup = lineup,
+    accessPolicy = accessPolicy,
 )
 
 fun EventAvailabilityDto.toDomain() = EventAvailability(

@@ -27,7 +27,14 @@ const val ROLE_NOT_SUPPORTED = "ROLE_NOT_SUPPORTED"
 
 interface AuthRepository {
     /** Checks the password limits before sending (VALIDATION_ERROR). */
-    suspend fun register(name: String, email: String, password: String): User
+    suspend fun register(
+        name: String,
+        email: String,
+        password: String,
+        phone: String? = null,
+        birthDate: String? = null,
+        acceptedTerms: Boolean? = null,
+    ): User
 
     /**
      * Starts a session (saved on the device) and returns the logged-in user. A user whose role is

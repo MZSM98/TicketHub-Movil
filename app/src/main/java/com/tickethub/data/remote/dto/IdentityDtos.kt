@@ -7,7 +7,14 @@ import kotlinx.serialization.Serializable
 // identity.yaml
 
 @Serializable
-data class RegisterBuyerRequestDto(val name: String, val email: String, val password: String)
+data class RegisterBuyerRequestDto(
+    val name: String,
+    val email: String,
+    val password: String,
+    val phone: String? = null,
+    val birthDate: String? = null,
+    val acceptedTerms: Boolean? = null,
+)
 
 @Serializable
 data class LoginRequestDto(val email: String, val password: String)
@@ -44,6 +51,9 @@ data class UserDto(
     val status: UserStatus,
     val organizationName: String? = null,
     val employerId: Long? = null,
+    val phone: String? = null,
+    val birthDate: String? = null,
+    val acceptedTermsAt: String? = null,
     val mustChangePassword: Boolean,
     val createdAt: String,
     val updatedAt: String,
