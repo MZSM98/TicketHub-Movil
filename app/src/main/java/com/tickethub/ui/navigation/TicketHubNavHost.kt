@@ -10,6 +10,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.toRoute
 import com.tickethub.TicketHubApplication
+import com.tickethub.ui.auth.ForgotPasswordScreen
 import com.tickethub.ui.auth.LoginScreen
 import com.tickethub.ui.auth.RegisterScreen
 import com.tickethub.ui.events.EventDetailScreen
@@ -37,6 +38,9 @@ object LoginRoute
 
 @Serializable
 object RegisterRoute
+
+@Serializable
+data class ForgotPasswordRoute(val initialEmail: String = "")
 
 @Serializable
 object EventsRoute
@@ -119,7 +123,8 @@ fun TicketHubNavHost() {
     LaunchedEffect(navController) {
         val onAuthScreen = {
             val destination = navController.currentDestination
-            destination == null || destination.hasRoute<LoginRoute>() || destination.hasRoute<RegisterRoute>()
+            destination == null || destination.hasRoute<LoginRoute>() ||
+                destination.hasRoute<RegisterRoute>() || destination.hasRoute<ForgotPasswordRoute>()
         }
         app.container.authRepository.loginNeeded(onAuthScreen).collect {
             navController.navigate(LoginRoute) { popUpTo(navController.graph.id) { inclusive = true } }
@@ -127,8 +132,20 @@ fun TicketHubNavHost() {
     }
     val backToHome: () -> Unit = { navController.popBackStack<HomeRoute>(inclusive = false) }
     NavHost(navController = navController, startDestination = start) {
-        composable<LoginRoute> { LoginScreen(onLoggedIn = goHome, onRegister = { navController.navigate(RegisterRoute) }) }
+        composable<LoginRoute> {
+            LoginScreen(
+                onLoggedIn = goHome,
+                onRegister = { navController.navigate(RegisterRoute) },
+                onForgotPassword = { email -> navController.navigate(ForgotPasswordRoute(email)) },
+            )
+        }
         composable<RegisterRoute> { RegisterScreen(onLoggedIn = goHome, onBackToLogin = { navController.popBackStack() }) }
+        composable<ForgotPasswordRoute> { entry ->
+            ForgotPasswordScreen(
+                initialEmail = entry.toRoute<ForgotPasswordRoute>().initialEmail,
+                onBackToLogin = { navController.popBackStack() },
+            )
+        }
         composable<HomeRoute> {
             HomeScreen(
                 onEvent = { navController.navigate(EventDetailRoute(it)) },

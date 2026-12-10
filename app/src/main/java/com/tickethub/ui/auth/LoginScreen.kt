@@ -32,7 +32,11 @@ import com.tickethub.ui.theme.TicketHubLogo
 import com.tickethub.ui.theme.TicketHubTheme
 
 @Composable
-fun LoginScreen(onLoggedIn: () -> Unit, onRegister: () -> Unit) {
+fun LoginScreen(
+    onLoggedIn: () -> Unit,
+    onRegister: () -> Unit,
+    onForgotPassword: (String) -> Unit = {},
+) {
     val app = LocalContext.current.applicationContext as TicketHubApplication
     val viewModel = viewModel { LoginViewModel(app.container.authRepository) }
     val state = viewModel.state
@@ -44,6 +48,7 @@ fun LoginScreen(onLoggedIn: () -> Unit, onRegister: () -> Unit) {
         onTogglePasswordVisible = viewModel::onTogglePasswordVisible,
         onSubmit = viewModel::onSubmit,
         onRegister = onRegister,
+        onForgotPassword = { onForgotPassword(state.email.trim()) },
     )
 }
 
@@ -55,6 +60,7 @@ fun LoginContent(
     onTogglePasswordVisible: () -> Unit,
     onSubmit: () -> Unit,
     onRegister: () -> Unit,
+    onForgotPassword: () -> Unit = {},
 ) {
     Scaffold { innerPadding ->
         BoxWithConstraints(
@@ -82,6 +88,9 @@ fun LoginContent(
                 Button(onClick = onSubmit, enabled = !state.loading, modifier = Modifier.fillMaxWidth()) {
                     if (state.loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     else Text(stringResource(R.string.login_submit))
+                }
+                TextButton(onClick = onForgotPassword, enabled = !state.loading, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.login_forgot_password))
                 }
                 TextButton(onClick = onRegister, enabled = !state.loading, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.login_go_register))
