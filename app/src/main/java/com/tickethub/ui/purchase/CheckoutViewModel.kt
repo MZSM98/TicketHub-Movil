@@ -8,9 +8,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tickethub.R
 import com.tickethub.domain.model.ApiException
+import com.tickethub.domain.model.CheckoutSession
 import com.tickethub.domain.model.Reservation
 import com.tickethub.domain.model.ReservationStatus
 import com.tickethub.domain.model.TicketIssuance
+import com.tickethub.domain.model.VerifyCheckoutResult
 import com.tickethub.domain.repository.EventRepository
 import com.tickethub.domain.repository.PurchaseRepository
 import com.tickethub.domain.repository.ReservationRepository
@@ -22,17 +24,14 @@ import java.math.BigDecimal
 import java.time.Instant
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-/** Stripe test values from purchase.yaml (ProcessPurchaseRequest.paymentMethodToken). */
-enum class TestCard(val token: String) {
-    APPROVED("pm_card_visa"),
-    DECLINED("pm_card_chargeDeclined"),
-}
 
 /** What the confirmation screen shows; amounts and date come from the server. */
 data class Confirmation(
     val purchaseId: Long,
+    val eventId: Long,
     val eventTitle: String?,
     val zones: String,
     val quantity: Int,
@@ -41,6 +40,7 @@ data class Confirmation(
     val createdAt: Instant,
     /** `ticketIssuance: PENDING` (CU-09 EX1): paid, the tickets are still being issued. */
     val ticketsPending: Boolean = false,
+    val ticketIds: List<String> = emptyList(),
 )
 
 data class CheckoutUiState(
@@ -48,9 +48,13 @@ data class CheckoutUiState(
     val eventTitle: String? = null,
     val secondsRemaining: Int = 0,
     val expired: Boolean = false,
-    val card: TestCard = TestCard.APPROVED,
     val paying: Boolean = false,
+    val verifying: Boolean = false,
     val cancelling: Boolean = false,
+    val checkoutSession: CheckoutSession? = null,
+    val pendingCheckoutUrl: String? = null,
+    val checkoutLaunched: Boolean = false,
+    val checkoutPending: Boolean = false,
     val error: UiText? = null,
     /** From `details.attemptsRemaining` of 402 answers; null until the first decline. */
     val attemptsRemaining: Int? = null,
@@ -60,15 +64,15 @@ data class CheckoutUiState(
     val confirmation: Confirmation? = null,
 ) {
     val canPay: Boolean
-        get() = reservation is LoadState.Content && !expired && finished == null && !paying && !cancelling &&
-            confirmation == null && attemptsRemaining != 0
+        get() = reservation is LoadState.Content && !expired && finished == null && !paying && !verifying &&
+            !cancelling && confirmation == null && attemptsRemaining != 0
 }
 
 /**
- * Reservation summary, countdown, cancel and payment. The countdown starts from the server's
- * `secondsRemaining` and advances with [elapsedMillis], a monotonic clock that keeps counting while
- * the device sleeps (never the wall clock, which the user can change). [onForeground] reloads the
- * reservation so the countdown resyncs with the server after the app was in the background.
+ * Reservation summary, countdown, cancel and Stripe Checkout flow. The countdown starts from the
+ * server's `secondsRemaining` and advances with [elapsedMillis], a monotonic clock that keeps
+ * counting while the device sleeps (never the wall clock, which the user can change). [onForeground]
+ * reloads the reservation and verifies any active Stripe Checkout session after returning from Custom Tabs.
  */
 class CheckoutViewModel(
     private val reservationId: Long,
@@ -77,12 +81,15 @@ class CheckoutViewModel(
     private val events: EventRepository,
     private val context: CoroutineContext = Dispatchers.Main.immediate,
     private val elapsedMillis: () -> Long = { SystemClock.elapsedRealtime() },
+    private val pollDelayMillis: Long = 2_500L,
+    private val maxAutoPollAttempts: Int = 4,
 ) : ViewModel() {
     var state by mutableStateOf(CheckoutUiState())
         private set
 
     private var serverSeconds = 0
     private var loadedAt = 0L
+    private var pollJob: Job? = null
 
     init {
         load()
@@ -91,55 +98,68 @@ class CheckoutViewModel(
     fun onRetry() = load()
 
     /**
-     * The app came back to the foreground: `GET /reservations/{id}` again, without hiding the
-     * screen. Only the countdown and status are updated; a failed reload keeps the local countdown.
+     * The app came back to the foreground: resyncs the reservation countdown and, if the user was
+     * sent to Stripe Checkout via Custom Tabs, verifies the session status automatically.
      */
     fun onForeground() {
         val current = (state.reservation as? LoadState.Content)?.value ?: return
         if (!canResync()) return
+        val sessionIdToVerify = state.checkoutSession?.checkoutSessionId?.takeIf { state.checkoutLaunched }
         viewModelScope.launch(context) {
             val reservation = try {
                 reservations.getReservation(current.id)
             } catch (_: ApiException) {
-                return@launch
+                null
             } catch (_: IOException) {
-                return@launch
+                null
             }
-            // The answer may arrive late: whatever happened meanwhile (paid, finished, expired,
-            // cancelling) wins over this older ACTIVE snapshot.
-            if (!canResync()) return@launch
-            show(reservation)
-            openPaid(reservation)
+            if (reservation != null) {
+                if (!canResync()) return@launch
+                show(reservation)
+                openPaid(reservation)
+            }
+            if (sessionIdToVerify != null && canVerify()) {
+                verifySession(sessionIdToVerify, startPolling = true)
+            }
         }
     }
 
     private fun canResync() =
-        !(state.expired || state.paying || state.cancelling || state.finished != null || state.confirmation != null)
+        !(state.expired || state.paying || state.verifying || state.cancelling || state.finished != null || state.confirmation != null)
 
-    fun onCardSelected(card: TestCard) {
-        state = state.copy(card = card)
-    }
+    private fun canVerify() =
+        state.reservation is LoadState.Content && !state.expired && !state.verifying &&
+            !state.cancelling && state.finished == null && state.confirmation == null
 
     /** Called every second by the screen. */
     fun onTick() {
         if (state.reservation !is LoadState.Content || state.expired || state.confirmation != null) return
         val left = maxOf(0, serverSeconds - ((elapsedMillis() - loadedAt) / 1000).toInt())
-        state = state.copy(secondsRemaining = left, expired = left == 0)
+        if (left == 0) {
+            pollJob?.cancel()
+            state = state.copy(secondsRemaining = 0, expired = true, verifying = false)
+        } else {
+            state = state.copy(secondsRemaining = left)
+        }
     }
 
     fun onPay() {
         val reservation = (state.reservation as? LoadState.Content)?.value ?: return
         onTick()
         if (!state.canPay) return
-        val card = state.card
+        val existing = state.checkoutSession
+        if (existing != null) {
+            state = state.copy(pendingCheckoutUrl = existing.checkoutUrl, error = null)
+            return
+        }
         state = state.copy(paying = true, error = null)
         viewModelScope.launch(context) {
             state = try {
-                val result = purchases.purchase(reservation.id, card.token)
+                val session = purchases.createCheckoutSession(reservation.id)
                 state.copy(
                     paying = false,
-                    confirmation = confirmation(reservation, result.purchase.id, result.purchase.total, result.purchase.createdAt)
-                        .copy(ticketsPending = result.ticketIssuance == TicketIssuance.PENDING),
+                    checkoutSession = session,
+                    pendingCheckoutUrl = session.checkoutUrl,
                 )
             } catch (e: ApiException) {
                 if (e.code == "RESERVATION_ALREADY_PAID") alreadyPaid(reservation, e) else paymentFailed(e)
@@ -149,27 +169,95 @@ class CheckoutViewModel(
         }
     }
 
+    fun onCheckoutUrlLaunched() {
+        state = state.copy(pendingCheckoutUrl = null, checkoutLaunched = true)
+    }
+
+    fun onCheckoutLaunchFailed() {
+        state = state.copy(pendingCheckoutUrl = null, error = UiText.Res(R.string.error_browser_unavailable))
+    }
+
+    fun onVerifyPayment() {
+        val session = state.checkoutSession ?: return
+        if (!canVerify()) return
+        viewModelScope.launch(context) {
+            verifySession(session.checkoutSessionId, startPolling = true)
+        }
+    }
+
+    private suspend fun verifySession(sessionId: String, startPolling: Boolean) {
+        val reservation = (state.reservation as? LoadState.Content)?.value ?: return
+        if (!canVerify()) return
+        if (startPolling) pollJob?.cancel()
+        state = state.copy(verifying = true, error = null)
+        val result = try {
+            purchases.verifyCheckoutSession(sessionId)
+        } catch (e: ApiException) {
+            state = if (e.code == "RESERVATION_ALREADY_PAID") alreadyPaid(reservation, e) else verifyFailed(e)
+            return
+        } catch (e: IOException) {
+            state = state.copy(verifying = false, error = e.toPurchaseText())
+            return
+        }
+
+        when (result) {
+            is VerifyCheckoutResult.Completed -> {
+                pollJob?.cancel()
+                val purchaseResult = result.result
+                state = state.copy(
+                    verifying = false,
+                    checkoutPending = false,
+                    confirmation = confirmation(
+                        reservation = reservation,
+                        purchaseId = purchaseResult.purchase.id,
+                        total = purchaseResult.purchase.total,
+                        createdAt = purchaseResult.purchase.createdAt,
+                        ticketsPending = purchaseResult.ticketIssuance == TicketIssuance.PENDING,
+                        ticketIds = purchaseResult.ticketIds,
+                    ),
+                )
+            }
+            is VerifyCheckoutResult.Pending -> {
+                state = state.copy(verifying = false, checkoutPending = true)
+                if (startPolling && maxAutoPollAttempts > 0) {
+                    startPendingPoll(sessionId)
+                }
+            }
+        }
+    }
+
+    private fun startPendingPoll(sessionId: String) {
+        pollJob?.cancel()
+        pollJob = viewModelScope.launch(context) {
+            repeat(maxAutoPollAttempts) {
+                delay(pollDelayMillis)
+                if (!canVerify() || !state.checkoutPending) return@launch
+                verifySession(sessionId, startPolling = false)
+                if (state.confirmation != null || state.finished != null || state.expired || !state.checkoutPending) {
+                    return@launch
+                }
+            }
+        }
+    }
+
     /**
      * 409 RESERVATION_ALREADY_PAID carries `details.purchaseId`: show that purchase
      * (`GET /purchases/{purchaseId}`). Without the id, or if that call fails, only the notice.
      */
     private suspend fun alreadyPaid(reservation: Reservation, e: ApiException): CheckoutUiState {
-        val notice = state.copy(paying = false, finished = e.toPurchaseText())
+        pollJob?.cancel()
+        val notice = state.copy(paying = false, verifying = false, checkoutPending = false, finished = e.toPurchaseText())
         val purchaseId = e.detailLong("purchaseId") ?: return notice
         val paid = paidConfirmation(reservation, purchaseId) ?: return notice
-        return state.copy(paying = false, confirmation = paid)
+        return state.copy(paying = false, verifying = false, checkoutPending = false, confirmation = paid)
     }
 
-    /**
-     * A reservation read as CONFIRMED with its `purchaseId` (inventory.yaml on TicketHub-API main):
-     * open that purchase's confirmation, as for RESERVATION_ALREADY_PAID. Without the id, or if
-     * the purchase cannot be read, the "already paid" notice from [show] stays.
-     */
     private suspend fun openPaid(reservation: Reservation) {
         if (reservation.status != ReservationStatus.CONFIRMED) return
         val purchaseId = reservation.purchaseId ?: return
         val paid = paidConfirmation(reservation, purchaseId) ?: return
-        state = state.copy(finished = null, confirmation = paid)
+        pollJob?.cancel()
+        state = state.copy(finished = null, verifying = false, checkoutPending = false, confirmation = paid)
     }
 
     /** `GET /purchases/{purchaseId}`; null if it fails. */
@@ -181,13 +269,13 @@ class CheckoutViewModel(
         } catch (_: IOException) {
             return null
         }
-        // Purchase has no ticketIssuance in the contract, so no pending notice here.
         return confirmation(reservation, purchase.id, purchase.total, purchase.createdAt)
     }
 
     fun onCancel() {
         val reservation = (state.reservation as? LoadState.Content)?.value ?: return
-        if (state.paying || state.cancelling) return
+        if (state.paying || state.verifying || state.cancelling) return
+        pollJob?.cancel()
         state = state.copy(cancelling = true, error = null)
         viewModelScope.launch(context) {
             state = try {
@@ -212,21 +300,46 @@ class CheckoutViewModel(
             "PAYMENT_ATTEMPTS_EXHAUSTED" -> s.copy(finished = e.toPurchaseText(), attemptsRemaining = 0)
             "RESERVATION_EXPIRED" -> s.copy(expired = true)
             "RESERVATION_NOT_ACTIVE", "RESERVATION_NOT_FOUND" -> s.copy(finished = e.toPurchaseText())
-            // 503 PAYMENT_GATEWAY_UNAVAILABLE: the user may try again. TicketHub-API PR #7 is merged in
-            // main (830d489); purchase.yaml on main guarantees at most one charge per reservation and
-            // that a retry after a 503 resolves the earlier attempt first.
             else -> s.copy(error = e.toPurchaseText())
         }
     }
 
-    private fun confirmation(reservation: Reservation, purchaseId: Long, total: BigDecimal, createdAt: Instant) = Confirmation(
+    private fun verifyFailed(e: ApiException): CheckoutUiState {
+        val s = state.copy(verifying = false)
+        return when (e.code) {
+            "CHECKOUT_PENDING", "PAYMENT_PENDING" -> s.copy(checkoutPending = true)
+            "PAYMENT_DECLINED" -> s.copy(
+                checkoutPending = false,
+                checkoutSession = null,
+                checkoutLaunched = false,
+                error = UiText.Res(R.string.error_payment_declined),
+                attemptsRemaining = e.detailInt("attemptsRemaining"),
+            )
+            "PAYMENT_ATTEMPTS_EXHAUSTED" -> s.copy(checkoutPending = false, finished = e.toPurchaseText(), attemptsRemaining = 0)
+            "RESERVATION_EXPIRED" -> s.copy(checkoutPending = false, expired = true)
+            "RESERVATION_NOT_ACTIVE", "RESERVATION_NOT_FOUND" -> s.copy(checkoutPending = false, finished = e.toPurchaseText())
+            else -> s.copy(error = e.toPurchaseText())
+        }
+    }
+
+    private fun confirmation(
+        reservation: Reservation,
+        purchaseId: Long,
+        total: BigDecimal,
+        createdAt: Instant,
+        ticketsPending: Boolean = false,
+        ticketIds: List<String> = emptyList(),
+    ) = Confirmation(
         purchaseId = purchaseId,
+        eventId = reservation.eventId,
         eventTitle = state.eventTitle,
         zones = reservation.items.map { it.zoneName }.distinct().joinToString(", "),
         quantity = reservation.items.sumOf { it.quantity },
         total = total,
         currency = reservation.currency.name,
         createdAt = createdAt,
+        ticketsPending = ticketsPending,
+        ticketIds = ticketIds,
     )
 
     private fun show(reservation: Reservation) {
@@ -246,6 +359,7 @@ class CheckoutViewModel(
     }
 
     private fun load() {
+        pollJob?.cancel()
         state = state.copy(reservation = LoadState.Loading, error = null)
         viewModelScope.launch(context) {
             val reservation = try {
