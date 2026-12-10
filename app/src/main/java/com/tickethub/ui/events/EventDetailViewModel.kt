@@ -43,7 +43,7 @@ class EventDetailViewModel(
         load()
         viewModelScope.launch(context) {
             showBuy = try {
-                auth.me().role != Role.STAFF
+                auth.me().role == Role.BUYER
             } catch (_: ApiException) {
                 true
             } catch (_: IOException) {

@@ -27,8 +27,8 @@ data class LoginUiState(
     val loggedIn: Boolean = false,
 )
 
-/** Roles this app serves: buyers and event staff. Others get ROLE_NOT_SUPPORTED and no session. */
-internal val APP_ROLES = setOf(Role.BUYER, Role.STAFF)
+/** Roles this app serves: buyers, event staff and organizers (read-only). Admins use desktop. */
+internal val APP_ROLES = setOf(Role.BUYER, Role.STAFF, Role.ORGANIZER)
 
 /** [context] runs the API calls; tests pass Dispatchers.Unconfined. */
 class LoginViewModel(
