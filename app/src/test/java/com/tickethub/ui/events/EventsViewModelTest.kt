@@ -2,6 +2,7 @@ package com.tickethub.ui.events
 
 import com.tickethub.R
 import com.tickethub.domain.model.ApiException
+import com.tickethub.domain.model.EventCategory
 import com.tickethub.ui.auth.UiText
 import com.tickethub.ui.events.FakeEventRepository.Companion.page
 import java.io.IOException
@@ -108,5 +109,16 @@ class EventsViewModelTest {
         val ok = (vm.state.list as LoadState.Content).value
         assertEquals(listOf(previewEvent, second), ok.events)
         assertNull(ok.loadMoreError)
+    }
+
+    @Test
+    fun `category filter queries with selected category and preserves it on load more`() {
+        repo.list = { f -> page(listOf(previewEvent.copy(id = f.page.toLong())), f.page, 2) }
+        val vm = viewModel()
+        vm.onCategorySelected(EventCategory.CONCERT)
+        assertEquals(EventCategory.CONCERT, repo.filters.last().category)
+        vm.onLoadMore()
+        assertEquals(EventCategory.CONCERT, repo.filters.last().category)
+        assertEquals(2, repo.filters.last().page)
     }
 }

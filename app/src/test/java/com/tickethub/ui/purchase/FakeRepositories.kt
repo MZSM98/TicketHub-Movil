@@ -1,6 +1,8 @@
 package com.tickethub.ui.purchase
 
+import com.tickethub.domain.model.CheckoutSession
 import com.tickethub.domain.model.Currency
+import com.tickethub.domain.model.EventSales
 import com.tickethub.domain.model.Page
 import com.tickethub.domain.model.Purchase
 import com.tickethub.domain.model.PurchaseResult
@@ -10,6 +12,7 @@ import com.tickethub.domain.model.ReservationItem
 import com.tickethub.domain.model.ReservationRequestItem
 import com.tickethub.domain.model.ReservationStatus
 import com.tickethub.domain.model.TicketIssuance
+import com.tickethub.domain.model.VerifyCheckoutResult
 import com.tickethub.domain.repository.PurchaseRepository
 import com.tickethub.domain.repository.ReservationRepository
 import java.math.BigDecimal
@@ -29,14 +32,22 @@ class FakeReservationRepository : ReservationRepository {
 }
 
 class FakePurchaseRepository : PurchaseRepository {
-    val tokens = mutableListOf<String>()
-    var pay: suspend (String) -> PurchaseResult = { paid() }
+    val createdSessions = mutableListOf<Long>()
+    val verifiedSessions = mutableListOf<String>()
+    var createSession: suspend (Long) -> CheckoutSession = { checkoutSession(reservationId = it) }
+    var verifySession: suspend (String) -> VerifyCheckoutResult = { VerifyCheckoutResult.Completed(paid()) }
 
-    override suspend fun purchase(reservationId: Long, paymentMethodToken: String) = pay(paymentMethodToken.also { tokens += it })
+    override suspend fun createCheckoutSession(reservationId: Long) =
+        createSession(reservationId.also { createdSessions += it })
+
+    override suspend fun verifyCheckoutSession(sessionId: String) =
+        verifySession(sessionId.also { verifiedSessions += it })
+
     override suspend fun myPurchases(page: Int, pageSize: Int): Page<Purchase> = error("not used")
     val fetched = mutableListOf<Long>()
     var get: suspend (Long) -> Purchase = { paid().purchase.copy(id = it) }
     override suspend fun getPurchase(purchaseId: Long) = get(purchaseId.also { fetched += it })
+    override suspend fun getEventSales(eventId: Long): EventSales = error("not used")
 }
 
 fun reservation(
@@ -54,6 +65,20 @@ fun reservation(
     total = BigDecimal("1800.00"),
     currency = Currency.MXN,
     items = listOf(ReservationItem(32, "General", null, null, null, 2, BigDecimal("900.00"))),
+)
+
+fun checkoutSession(
+    purchaseId: Long = 8001,
+    reservationId: Long = 5001,
+    sessionId: String = "cs_test_a1b2c3",
+) = CheckoutSession(
+    purchaseId = purchaseId,
+    reservationId = reservationId,
+    checkoutSessionId = sessionId,
+    checkoutUrl = "https://checkout.stripe.com/c/pay/$sessionId",
+    expiresAt = Instant.parse("2026-10-26T15:50:00Z"),
+    total = BigDecimal("1800.00"),
+    currency = Currency.MXN,
 )
 
 fun paid() = PurchaseResult(

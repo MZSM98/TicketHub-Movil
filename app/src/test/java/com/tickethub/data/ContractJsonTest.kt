@@ -1,17 +1,22 @@
 package com.tickethub.data
 
 import com.tickethub.data.remote.ApiClient
+import com.tickethub.data.remote.dto.CheckoutSessionDto
 import com.tickethub.data.remote.dto.CreateReservationRequestDto
 import com.tickethub.data.remote.dto.EventDto
+import com.tickethub.data.remote.dto.EventSalesDto
 import com.tickethub.data.remote.dto.LoginResponseDto
 import com.tickethub.data.remote.dto.PageDto
 import com.tickethub.data.remote.dto.PurchaseResultDto
 import com.tickethub.data.remote.dto.ReservationDto
 import com.tickethub.data.remote.dto.TicketDto
+import com.tickethub.data.remote.dto.VerifyCheckoutSessionResponseDto
 import com.tickethub.domain.model.EventCategory
+import com.tickethub.domain.model.PurchaseStatus
 import com.tickethub.domain.model.ReservationRequestItem
 import com.tickethub.domain.model.Role
 import com.tickethub.domain.model.TicketIssuance
+import com.tickethub.domain.model.VerifyCheckoutResult
 import java.math.BigDecimal
 import java.time.Instant
 import org.junit.Assert.assertEquals
@@ -148,5 +153,70 @@ class ContractJsonTest {
         assertEquals(8001L, json.decodeFromString<ReservationDto>(body).toDomain().purchaseId)
         val old = body.replace(""""purchaseId":8001,""", "")
         assertEquals(null, json.decodeFromString<ReservationDto>(old).toDomain().purchaseId)
+    }
+
+    @Test
+    fun `checkout session and verify responses parse pending and completed states`() {
+        val sessionBody = """
+            {"purchaseId":8001,"reservationId":5001,"checkoutSessionId":"cs_test_123",
+             "checkoutUrl":"https://checkout.stripe.com/c/pay/cs_test_123",
+             "expiresAt":"2026-10-26T15:50:00Z","total":"5000.00","currency":"MXN"}
+        """.trimIndent()
+        val session = json.decodeFromString<CheckoutSessionDto>(sessionBody).toDomain()
+        assertEquals("cs_test_123", session.checkoutSessionId)
+        assertEquals(BigDecimal("5000.00"), session.total)
+
+        val pendingBody = """{"purchaseId":8001,"status":"CHECKOUT_PENDING"}"""
+        val pending = json.decodeFromString<VerifyCheckoutSessionResponseDto>(pendingBody).toDomain()
+        assertEquals(VerifyCheckoutResult.Pending(8001L, PurchaseStatus.CHECKOUT_PENDING), pending)
+
+        val completedBody = """
+            {"purchase":{"id":8001,"reservationId":5001,"userId":101,"eventId":12,"total":"5000.00","currency":"MXN",
+              "paymentProvider":"stripe","paymentReference":"cs_test_123","status":"PAID","failedAttempts":0,
+              "createdAt":"2026-10-26T15:45:10Z"},
+             "ticketIssuance":"ISSUED",
+             "ticketIds":["3f1c9a6e-6b2d-4c8e-9a51-2f0d7c1e4b10"]}
+        """.trimIndent()
+        val completed = json.decodeFromString<VerifyCheckoutSessionResponseDto>(completedBody).toDomain()
+        assertEquals(8001L, (completed as VerifyCheckoutResult.Completed).result.purchase.id)
+    }
+
+    @Test
+    fun `ticket with accessGate maps optional field`() {
+        val body = """
+            {"id":"8a7e2d10-1c4f-4b9a-b3e2-77c0d9f1a5e3","purchaseId":8001,"status":"VALID","usedAt":null,
+             "qrImageUrl":"http://localhost:8080/api/v1/tickets/8a7e2d10-1c4f-4b9a-b3e2-77c0d9f1a5e3/qr",
+             "signedToken":"eyJ.x.y","accessGate":"Puerta Norte",
+             "event":{"id":12,"title":"Noche de Rock Nacional","startsAt":"2026-12-05T02:00:00Z",
+                      "venueName":"Auditorio Telmex","city":"Zapopan","status":"PUBLISHED"},
+             "zone":{"id":32,"name":"General","type":"GENERAL"},"seat":null,"issuedAt":"2026-10-26T15:45:12Z"}
+        """.trimIndent()
+        val ticket = json.decodeFromString<TicketDto>(body).toDomain()
+        assertEquals("Puerta Norte", ticket.accessGate)
+    }
+
+    @Test
+    fun `event sales response parses real contract fields and scales occupancy ratio`() {
+        val body = """
+            {"eventId":12,"currency":"MXN","purchases":42,"ticketsSold":115,
+             "grossRevenue":"148500.00","capacity":200,"occupancyRate":0.575,
+             "byZone":[{"zoneId":31,"name":"VIP","price":"2500.00","capacity":50,"sold":40,"reserved":2,"revenue":"100000.00"}],
+             "byDay":[{"date":"2026-10-26","purchases":24,"revenue":"90000.00"}]}
+        """.trimIndent()
+        val sales = json.decodeFromString<EventSalesDto>(body).toDomain()
+        assertEquals(42, sales.purchases)
+        assertEquals(115, sales.ticketsSold)
+        assertEquals(57.5, sales.occupancyRate, 0.001)
+        assertEquals(BigDecimal("148500.00"), sales.grossRevenue)
+        val zone = sales.byZone.single()
+        assertEquals("VIP", zone.zoneName)
+        assertEquals(40, zone.ticketsSold)
+        assertEquals(80.0, zone.occupancyRate, 0.001)
+        assertEquals(BigDecimal("100000.00"), zone.grossRevenue)
+        val day = sales.byDay.single()
+        assertEquals("2026-10-26", day.date)
+        assertEquals(24, day.purchases)
+        assertNull(day.ticketsSold)
+        assertEquals(BigDecimal("90000.00"), day.grossRevenue)
     }
 }

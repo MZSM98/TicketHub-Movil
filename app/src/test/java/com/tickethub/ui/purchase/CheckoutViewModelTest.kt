@@ -4,6 +4,7 @@ import com.tickethub.R
 import com.tickethub.domain.model.ApiException
 import com.tickethub.domain.model.ReservationStatus
 import com.tickethub.domain.model.TicketIssuance
+import com.tickethub.domain.model.VerifyCheckoutResult
 import com.tickethub.ui.auth.UiText
 import com.tickethub.ui.events.FakeEventRepository
 import com.tickethub.ui.events.previewEvent
@@ -22,36 +23,85 @@ class CheckoutViewModelTest {
     private val purchases = FakePurchaseRepository()
     private val events = FakeEventRepository().apply { event = { previewEvent } }
     private var clock = 0L
-    private fun viewModel() = CheckoutViewModel(5001, reservations, purchases, events, Dispatchers.Unconfined) { clock }
-    private fun declined(left: Int) = ApiException(402, "PAYMENT_DECLINED", "Pago declinado", mapOf("attemptsRemaining" to left.toLong()))
+    private fun viewModel() = CheckoutViewModel(
+        5001,
+        reservations,
+        purchases,
+        events,
+        Dispatchers.Unconfined,
+        elapsedMillis = { clock },
+        maxAutoPollAttempts = 0,
+    )
+
+    private fun declined(left: Int) =
+        ApiException(402, "PAYMENT_DECLINED", "Pago declinado", mapOf("attemptsRemaining" to left.toLong()))
 
     @Test
-    fun `approved card pays and builds the confirmation from the server values`() {
+    fun `paying creates a Stripe checkout session and emits its url`() {
         val vm = viewModel()
         vm.onPay()
-        assertEquals(listOf("pm_card_visa"), purchases.tokens)
+        assertEquals(listOf(5001L), purchases.createdSessions)
+        assertEquals("https://checkout.stripe.com/c/pay/cs_test_a1b2c3", vm.state.pendingCheckoutUrl)
+        vm.onCheckoutUrlLaunched()
+        assertNull(vm.state.pendingCheckoutUrl)
+        assertTrue(vm.state.checkoutLaunched)
+    }
+
+    @Test
+    fun `returning to foreground after launching Stripe verifies session and opens confirmation`() {
+        val vm = viewModel()
+        vm.onPay()
+        vm.onCheckoutUrlLaunched()
+        vm.onForeground()
+        assertEquals(listOf("cs_test_a1b2c3"), purchases.verifiedSessions)
         val c = vm.state.confirmation!!
         assertEquals(8001L, c.purchaseId)
+        assertEquals(12L, c.eventId)
         assertEquals("Noche de Rock Nacional", c.eventTitle)
         assertEquals("General", c.zones)
         assertEquals(2, c.quantity)
         assertEquals(BigDecimal("1800.00"), c.total)
+        assertEquals(listOf("3f1c9a6e-6b2d-4c8e-9a51-2f0d7c1e4b10"), c.ticketIds)
+    }
+
+    @Test
+    fun `pending checkout session shows waiting notice and can be verified manually`() {
+        purchases.verifySession = { VerifyCheckoutResult.Pending(8001L) }
+        val vm = viewModel()
+        vm.onPay()
+        vm.onCheckoutUrlLaunched()
+        vm.onForeground()
+        assertTrue(vm.state.checkoutPending)
+        assertNull(vm.state.confirmation)
+
+        purchases.verifySession = { VerifyCheckoutResult.Completed(paid()) }
+        vm.onVerifyPayment()
+        assertFalse(vm.state.checkoutPending)
+        assertEquals(8001L, vm.state.confirmation?.purchaseId)
     }
 
     @Test
     fun `pending ticket issuance is shown on the confirmation`() {
-        assertFalse(viewModel().apply { onPay() }.state.confirmation!!.ticketsPending)
-        purchases.pay = { paid().copy(ticketIssuance = TicketIssuance.PENDING, ticketIds = emptyList()) }
-        assertTrue(viewModel().apply { onPay() }.state.confirmation!!.ticketsPending)
+        val vm = viewModel()
+        vm.onPay()
+        vm.onCheckoutUrlLaunched()
+        purchases.verifySession = {
+            VerifyCheckoutResult.Completed(paid().copy(ticketIssuance = TicketIssuance.PENDING, ticketIds = emptyList()))
+        }
+        vm.onVerifyPayment()
+        val c = vm.state.confirmation!!
+        assertTrue(c.ticketsPending)
+        assertTrue(c.ticketIds.isEmpty())
     }
 
     @Test
-    fun `declined card shows the attempts left and allows another try`() {
-        purchases.pay = { throw declined(2) }
+    fun `declined verify clears session, shows attempts left and allows another try`() {
+        purchases.verifySession = { throw declined(2) }
         val vm = viewModel()
-        vm.onCardSelected(TestCard.DECLINED)
         vm.onPay()
-        assertEquals(listOf("pm_card_chargeDeclined"), purchases.tokens)
+        vm.onCheckoutUrlLaunched()
+        vm.onVerifyPayment()
+        assertNull(vm.state.checkoutSession)
         assertEquals(UiText.Res(R.string.error_payment_declined), vm.state.error)
         assertEquals(2, vm.state.attemptsRemaining)
         assertTrue(vm.state.canPay)
@@ -59,38 +109,38 @@ class CheckoutViewModelTest {
 
     @Test
     fun `exhausted attempts end the checkout and block paying`() {
-        purchases.pay = { throw ApiException(402, "PAYMENT_ATTEMPTS_EXHAUSTED", "x", mapOf("attemptsRemaining" to 0L)) }
+        purchases.createSession = { throw ApiException(402, "PAYMENT_ATTEMPTS_EXHAUSTED", "x", mapOf("attemptsRemaining" to 0L)) }
         val vm = viewModel()
         vm.onPay()
         assertEquals(UiText.Raw("x"), vm.state.finished)
         assertFalse(vm.state.canPay)
         vm.onPay()
-        assertEquals(1, purchases.tokens.size)
+        assertEquals(1, purchases.createdSessions.size)
     }
 
     @Test
-    fun `the button is locked while a payment is in flight`() {
+    fun `the button is locked while creating a checkout session is in flight`() {
         val gate = CompletableDeferred<Unit>()
-        purchases.pay = { gate.await(); paid() }
+        purchases.createSession = { gate.await(); checkoutSession() }
         val vm = viewModel()
         vm.onPay()
         assertTrue(vm.state.paying)
         assertFalse(vm.state.canPay)
         vm.onPay()
         gate.complete(Unit)
-        assertEquals(1, purchases.tokens.size)
-        assertEquals(8001L, vm.state.confirmation?.purchaseId)
+        assertEquals(1, purchases.createdSessions.size)
+        assertEquals("cs_test_a1b2c3", vm.state.checkoutSession?.checkoutSessionId)
     }
 
     @Test
     fun `gateway 503 can be retried with the same reservation`() {
-        purchases.pay = { throw ApiException(503, "PAYMENT_GATEWAY_UNAVAILABLE", "x") }
+        purchases.createSession = { throw ApiException(503, "PAYMENT_GATEWAY_UNAVAILABLE", "x") }
         val vm = viewModel()
         vm.onPay()
         assertEquals(UiText.Res(R.string.error_gateway), vm.state.error)
-        purchases.pay = { paid() }
+        purchases.createSession = { checkoutSession() }
         vm.onPay()
-        assertEquals(8001L, vm.state.confirmation?.purchaseId)
+        assertEquals("cs_test_a1b2c3", vm.state.checkoutSession?.checkoutSessionId)
     }
 
     @Test
@@ -105,7 +155,7 @@ class CheckoutViewModelTest {
         vm.onTick()
         assertTrue(vm.state.expired)
         vm.onPay()
-        assertTrue(purchases.tokens.isEmpty())
+        assertTrue(purchases.createdSessions.isEmpty())
     }
 
     @Test
@@ -115,7 +165,6 @@ class CheckoutViewModelTest {
         clock += 10_000
         vm.onTick()
         assertEquals(290, vm.state.secondsRemaining)
-        // The device slept longer than the local clock noticed; the server knows the truth.
         reservations.get = { reservation(secondsRemaining = 40) }
         vm.onForeground()
         assertEquals(40, vm.state.secondsRemaining)
@@ -157,7 +206,7 @@ class CheckoutViewModelTest {
         val vm = viewModel()
         val gate = holdReload()
         vm.onForeground()
-        purchases.pay = { throw ApiException(402, "PAYMENT_ATTEMPTS_EXHAUSTED", "x", mapOf("attemptsRemaining" to 0L)) }
+        purchases.createSession = { throw ApiException(402, "PAYMENT_ATTEMPTS_EXHAUSTED", "x", mapOf("attemptsRemaining" to 0L)) }
         vm.onPay()
         gate.complete(Unit)
         assertEquals(UiText.Raw("x"), vm.state.finished)
@@ -181,9 +230,11 @@ class CheckoutViewModelTest {
     @Test
     fun `late foreground reload does not undo a confirmation or a cancel in flight`() {
         val vm = viewModel()
+        vm.onPay()
+        vm.onCheckoutUrlLaunched()
         var gate = holdReload()
         vm.onForeground()
-        vm.onPay()
+        vm.onVerifyPayment()
         gate.complete(Unit)
         assertEquals(8001L, vm.state.confirmation?.purchaseId)
 
@@ -200,7 +251,7 @@ class CheckoutViewModelTest {
 
     @Test
     fun `server says expired on pay`() {
-        purchases.pay = { throw ApiException(410, "RESERVATION_EXPIRED", "Tiempo agotado") }
+        purchases.createSession = { throw ApiException(410, "RESERVATION_EXPIRED", "Tiempo agotado") }
         val vm = viewModel()
         vm.onPay()
         assertTrue(vm.state.expired)
@@ -233,7 +284,7 @@ class CheckoutViewModelTest {
 
     @Test
     fun `already paid opens the confirmation of that purchase`() {
-        purchases.pay = { throw ApiException(409, "RESERVATION_ALREADY_PAID", "x", mapOf("purchaseId" to 8001L)) }
+        purchases.createSession = { throw ApiException(409, "RESERVATION_ALREADY_PAID", "x", mapOf("purchaseId" to 8001L)) }
         val vm = viewModel()
         vm.onPay()
         assertEquals(listOf(8001L), purchases.fetched)
@@ -244,7 +295,7 @@ class CheckoutViewModelTest {
 
     @Test
     fun `already paid without purchaseId keeps the notice`() {
-        purchases.pay = { throw ApiException(409, "RESERVATION_ALREADY_PAID", "x") }
+        purchases.createSession = { throw ApiException(409, "RESERVATION_ALREADY_PAID", "x") }
         val vm = viewModel()
         vm.onPay()
         assertTrue(purchases.fetched.isEmpty())
@@ -254,7 +305,7 @@ class CheckoutViewModelTest {
 
     @Test
     fun `already paid keeps the notice when the purchase cannot be read`() {
-        purchases.pay = { throw ApiException(409, "RESERVATION_ALREADY_PAID", "x", mapOf("purchaseId" to 8001L)) }
+        purchases.createSession = { throw ApiException(409, "RESERVATION_ALREADY_PAID", "x", mapOf("purchaseId" to 8001L)) }
         purchases.get = { throw IOException() }
         val vm = viewModel()
         vm.onPay()
@@ -273,7 +324,7 @@ class CheckoutViewModelTest {
     @Test
     fun `exhausted attempts show the API message when the release is pending`() {
         val pending = "Pago declinado. Se agotaron los intentos; la liberación de los asientos está pendiente"
-        purchases.pay = { throw ApiException(402, "PAYMENT_ATTEMPTS_EXHAUSTED", pending, mapOf("attemptsRemaining" to 0L)) }
+        purchases.createSession = { throw ApiException(402, "PAYMENT_ATTEMPTS_EXHAUSTED", pending, mapOf("attemptsRemaining" to 0L)) }
         val vm = viewModel()
         vm.onPay()
         assertEquals(UiText.Raw(pending), vm.state.finished)
@@ -281,7 +332,7 @@ class CheckoutViewModelTest {
 
     @Test
     fun `exhausted attempts with a blank message use the app text`() {
-        purchases.pay = { throw ApiException(402, "PAYMENT_ATTEMPTS_EXHAUSTED", " ", mapOf("attemptsRemaining" to 0L)) }
+        purchases.createSession = { throw ApiException(402, "PAYMENT_ATTEMPTS_EXHAUSTED", " ", mapOf("attemptsRemaining" to 0L)) }
         val vm = viewModel()
         vm.onPay()
         assertEquals(UiText.Res(R.string.error_attempts_exhausted), vm.state.finished)

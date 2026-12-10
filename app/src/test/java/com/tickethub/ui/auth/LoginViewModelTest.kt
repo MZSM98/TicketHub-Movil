@@ -99,8 +99,17 @@ class LoginViewModelTest {
     }
 
     @Test
-    fun `organizer gets no session and a message`() {
+    fun `organizer can log in`() {
         auth.loginAnswer = { user(Role.ORGANIZER) }
+        fill()
+        vm.onSubmit()
+
+        assertTrue(vm.state.loggedIn)
+    }
+
+    @Test
+    fun `admin gets no session and a message`() {
+        auth.loginAnswer = { user(Role.ADMIN) }
         fill()
         vm.onSubmit()
 

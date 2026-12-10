@@ -3,6 +3,7 @@ package com.tickethub.ui.events
 import com.tickethub.domain.model.Event
 import com.tickethub.domain.model.EventAvailability
 import com.tickethub.domain.model.EventFilter
+import com.tickethub.domain.model.EventStatus
 import com.tickethub.domain.model.Page
 import com.tickethub.domain.model.SeatMap
 import com.tickethub.domain.repository.EventRepository
@@ -20,6 +21,7 @@ class FakeEventRepository : EventRepository {
     var seatMap: suspend (Long) -> SeatMap = { error("not set") }
     override suspend fun getSeatMap(zoneId: Long): SeatMap = seatMap(zoneId)
     override suspend fun staffEvents(): List<Event> = error("not used")
+    override suspend fun organizerEvents(status: EventStatus?, page: Int, pageSize: Int): Page<Event> = error("not used")
 
     companion object {
         fun page(items: List<Event>, page: Int = 1, totalPages: Int = 1) =

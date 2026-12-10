@@ -55,6 +55,24 @@ class LogoutTest {
     }
 
     @Test
+    fun `logout clears local ticket cache callback`() = runBlocking {
+        var cleared = false
+        val localAuth = RemoteAuthRepository(
+            t.client.create(),
+            t.tokens,
+            t.client.refresher,
+            onClearLocalCache = { cleared = true },
+        )
+        t.tokens.set(Tokens("access-1", "refresh-1"))
+        t.server.enqueue(MockResponse(204))
+
+        localAuth.logout()
+
+        assertTrue(cleared)
+        assertNull(t.tokens.tokens)
+    }
+
+    @Test
     fun `revocation finishes even when the caller's scope is cancelled`() = runBlocking {
         t.tokens.set(Tokens("access-1", "refresh-1"))
         t.server.enqueue(MockResponse.Builder().code(204).headersDelay(300, TimeUnit.MILLISECONDS).build())
