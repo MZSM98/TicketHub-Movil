@@ -29,6 +29,7 @@ import com.tickethub.domain.model.User
 import com.tickethub.domain.model.UserStatus
 import com.tickethub.ui.auth.PasswordField
 import com.tickethub.ui.auth.asString
+import com.tickethub.ui.events.formatEventDate
 import com.tickethub.ui.theme.TicketHubTheme
 
 @Composable
@@ -83,6 +84,19 @@ private fun ProfileContent(
                     Text(
                         stringResource(R.string.profile_organization, user.organizationName),
                         style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                user.phone?.takeIf { it.isNotBlank() }?.let { phone ->
+                    Text(stringResource(R.string.profile_phone, phone), style = MaterialTheme.typography.bodyMedium)
+                }
+                user.birthDate?.takeIf { it.isNotBlank() }?.let { dob ->
+                    Text(stringResource(R.string.profile_birth_date, dob), style = MaterialTheme.typography.bodyMedium)
+                }
+                user.acceptedTermsAt?.let { acceptedAt ->
+                    Text(
+                        stringResource(R.string.profile_terms_accepted, formatEventDate(acceptedAt)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }

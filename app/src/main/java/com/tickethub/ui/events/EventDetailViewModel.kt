@@ -54,6 +54,14 @@ class EventDetailViewModel(
 
     fun onRetry() = load()
 
+    /** Reloads availability silently when returning from ticket selection or checkout. */
+    fun onForeground() {
+        val detail = (state as? LoadState.Content)?.value ?: return
+        viewModelScope.launch(context) {
+            loadAvailability(detail.event)
+        }
+    }
+
     /** Reloads only the zones; the event stays on screen. */
     fun onRetryAvailability() {
         val detail = (state as? LoadState.Content)?.value ?: return

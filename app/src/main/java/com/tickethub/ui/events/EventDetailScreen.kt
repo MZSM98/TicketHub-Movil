@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -21,9 +22,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tickethub.R
 import com.tickethub.TicketHubApplication
+import com.tickethub.domain.model.AgeRestriction
 import com.tickethub.domain.model.Currency
 import com.tickethub.domain.model.EventAvailability
 import com.tickethub.domain.model.ZoneAvailability
@@ -37,6 +40,10 @@ import java.math.BigDecimal
 fun EventDetailScreen(eventId: Long, onBuy: (Long) -> Unit, onBack: () -> Unit) {
     val app = LocalContext.current.applicationContext as TicketHubApplication
     val viewModel = viewModel { EventDetailViewModel(eventId, app.container.eventRepository, app.container.authRepository) }
+    LifecycleStartEffect(viewModel) {
+        viewModel.onForeground()
+        onStopOrDispose { }
+    }
     EventDetailContent(
         viewModel.state,
         showBuy = viewModel.showBuy,
@@ -75,9 +82,29 @@ private fun Detail(detail: EventDetail, showBuy: Boolean, onRetryZones: () -> Un
         Poster(event.posterUrl, height = 180.dp)
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(event.title, style = MaterialTheme.typography.headlineSmall)
+            event.ageRestriction?.let { restriction ->
+                AssistChip(onClick = {}, label = { Text(ageRestrictionLabel(restriction)) })
+            }
             Text(formatEventDate(event.startsAt), style = MaterialTheme.typography.titleSmall)
+            event.doorsOpenAt?.let {
+                Text(stringResource(R.string.event_doors_open, formatEventDate(it)), style = MaterialTheme.typography.bodySmall)
+            }
             Text("${event.venue.name}, ${event.venue.address}, ${event.venue.city}", style = MaterialTheme.typography.bodyMedium)
+            event.venue.accessNotes?.takeIf { it.isNotBlank() }?.let {
+                Text(
+                    stringResource(R.string.event_venue_notes, it),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Text(event.description, style = MaterialTheme.typography.bodyMedium)
+            event.lineup?.takeIf { it.isNotBlank() }?.let {
+                Text(stringResource(R.string.event_lineup, it), style = MaterialTheme.typography.bodyMedium)
+            }
+            event.accessPolicy?.takeIf { it.isNotBlank() }?.let { policy ->
+                Text(stringResource(R.string.event_access_policy), style = MaterialTheme.typography.titleSmall)
+                Text(policy, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Text(stringResource(R.string.event_zones), style = MaterialTheme.typography.titleMedium)
             when (val zones = detail.availability) {
                 LoadState.Loading -> CircularProgressIndicator()
@@ -122,6 +149,14 @@ private fun ZoneRow(zone: ZoneAvailability) {
             }
         }
     }
+}
+
+@Composable
+private fun ageRestrictionLabel(restriction: AgeRestriction): String = when (restriction) {
+    AgeRestriction.ALL_AGES -> stringResource(R.string.age_all_ages)
+    AgeRestriction.AGE_13_PLUS -> stringResource(R.string.age_13_plus)
+    AgeRestriction.AGE_16_PLUS -> stringResource(R.string.age_16_plus)
+    AgeRestriction.AGE_18_PLUS -> stringResource(R.string.age_18_plus)
 }
 
 @Preview(showBackground = true)

@@ -28,6 +28,7 @@ import com.tickethub.domain.model.Currency
 import com.tickethub.ui.auth.asString
 import com.tickethub.ui.events.formatEventDate
 import com.tickethub.ui.events.formatPrice
+import com.tickethub.ui.theme.TicketHubLogo
 import com.tickethub.ui.theme.TicketHubTheme
 import com.tickethub.ui.tickets.TicketPdfExporter
 import java.math.BigDecimal
@@ -82,6 +83,7 @@ private fun ConfirmationContent(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            TicketHubLogo(compact = true, modifier = Modifier.padding(bottom = 4.dp))
             Text(stringResource(R.string.confirmation_title), style = MaterialTheme.typography.headlineSmall)
             Text(stringResource(R.string.confirmation_id, confirmation.purchaseId))
             confirmation.eventTitle?.let { Text(it, style = MaterialTheme.typography.titleMedium) }

@@ -1,9 +1,11 @@
 package com.tickethub.ui.auth
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -16,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -25,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tickethub.R
 import com.tickethub.TicketHubApplication
+import com.tickethub.ui.theme.TicketHubLogo
 import com.tickethub.ui.theme.TicketHubTheme
 
 @Composable
@@ -53,27 +57,35 @@ fun LoginContent(
     onRegister: () -> Unit,
 ) {
     Scaffold { innerPadding ->
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .verticalScroll(rememberScrollState()),
         ) {
-            Text(stringResource(R.string.login_title), style = MaterialTheme.typography.headlineMedium)
-            FormField(state.email, onEmailChange, R.string.field_email, state.emailError, !state.loading, KeyboardType.Email)
-            PasswordField(
-                state.password, onPasswordChange, state.passwordVisible, onTogglePasswordVisible,
-                state.passwordError, !state.loading,
-            )
-            state.error?.let { Text(it.asString(), color = MaterialTheme.colorScheme.error) }
-            Button(onClick = onSubmit, enabled = !state.loading, modifier = Modifier.fillMaxWidth()) {
-                if (state.loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                else Text(stringResource(R.string.login_submit))
-            }
-            TextButton(onClick = onRegister, enabled = !state.loading, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.login_go_register))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = maxHeight)
+                    .padding(horizontal = 24.dp, vertical = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                TicketHubLogo(modifier = Modifier.padding(bottom = 12.dp))
+                Text(stringResource(R.string.login_title), style = MaterialTheme.typography.headlineMedium)
+                FormField(state.email, onEmailChange, R.string.field_email, state.emailError, !state.loading, KeyboardType.Email)
+                PasswordField(
+                    state.password, onPasswordChange, state.passwordVisible, onTogglePasswordVisible,
+                    state.passwordError, !state.loading,
+                )
+                state.error?.let { Text(it.asString(), color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth()) }
+                Button(onClick = onSubmit, enabled = !state.loading, modifier = Modifier.fillMaxWidth()) {
+                    if (state.loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    else Text(stringResource(R.string.login_submit))
+                }
+                TextButton(onClick = onRegister, enabled = !state.loading, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.login_go_register))
+                }
             }
         }
     }

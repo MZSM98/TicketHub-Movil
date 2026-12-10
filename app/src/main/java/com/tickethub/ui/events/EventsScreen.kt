@@ -37,6 +37,7 @@ import com.tickethub.domain.model.EventCategory
 import com.tickethub.domain.model.EventStatus
 import com.tickethub.domain.model.Venue
 import com.tickethub.ui.auth.asString
+import com.tickethub.ui.theme.TicketHubLogo
 import com.tickethub.ui.theme.TicketHubTheme
 import java.time.Instant
 
@@ -75,11 +76,17 @@ private fun EventsContent(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize()) {
-        Text(
-            stringResource(R.string.events_title),
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-        )
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.events_title),
+                style = MaterialTheme.typography.headlineMedium,
+            )
+            TicketHubLogo(compact = true)
+        }
         OutlinedTextField(
             value = state.query,
             onValueChange = onQueryChange,
