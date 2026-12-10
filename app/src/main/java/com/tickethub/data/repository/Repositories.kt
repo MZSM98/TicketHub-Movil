@@ -146,10 +146,10 @@ class RemoteAuthRepository(
     override suspend fun forgotPassword(email: String): String =
         apiCall { api.forgotPassword(ForgotPasswordRequestDto(email)) }.message
 
-    override suspend fun resetPassword(email: String, token: String, newPassword: String) {
+    override suspend fun resetPassword(email: String, code: String, newPassword: String) {
         requireValidPassword(newPassword, field = "newPassword")
         val error = apiCall {
-            val response = api.resetPassword(ResetPasswordRequestDto(email, token, newPassword))
+            val response = api.resetPassword(ResetPasswordRequestDto(email, code, newPassword))
             if (response.isSuccessful) null else response.toApiException()
         }
         if (error != null) throw error

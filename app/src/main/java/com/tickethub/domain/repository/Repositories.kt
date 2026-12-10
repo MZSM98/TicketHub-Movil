@@ -63,8 +63,8 @@ interface AuthRepository {
     /** Public: sends password reset instructions if the email is registered. */
     suspend fun forgotPassword(email: String): String
 
-    /** Public: resets the password with the emailed token and revokes active sessions. */
-    suspend fun resetPassword(email: String, token: String, newPassword: String)
+    /** Public: resets the password with the emailed 6-digit code and revokes active sessions. */
+    suspend fun resetPassword(email: String, code: String, newPassword: String)
 }
 
 interface EventRepository {

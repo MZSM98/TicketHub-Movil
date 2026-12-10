@@ -77,6 +77,6 @@ data class ForgotPasswordResponseDto(val message: String)
 @Serializable
 data class ResetPasswordRequestDto(
     val email: String,
-    val token: String,
+    val code: String,
     val newPassword: String,
 )
