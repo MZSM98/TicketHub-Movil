@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tickethub.domain.model.ApiException
 import com.tickethub.domain.model.Event
+import com.tickethub.domain.model.EventCategory
 import com.tickethub.domain.model.EventFilter
 import com.tickethub.domain.repository.EventRepository
 import com.tickethub.ui.auth.UiText
@@ -23,6 +24,7 @@ data class EventList(
     val totalPages: Int,
     /** The `q` these pages were loaded with; "Cargar más" keeps it even if the search box changed. */
     val query: String? = null,
+    val category: EventCategory? = null,
     val loadingMore: Boolean = false,
     /** The last "Cargar más" failed; the list stays and the user can try again. */
     val loadMoreError: UiText? = null,
@@ -30,9 +32,13 @@ data class EventList(
     val hasMore: Boolean get() = page < totalPages
 }
 
-data class EventsUiState(val query: String = "", val list: LoadState<EventList> = LoadState.Loading)
+data class EventsUiState(
+    val query: String = "",
+    val selectedCategory: EventCategory? = null,
+    val list: LoadState<EventList> = LoadState.Loading,
+)
 
-/** Published future events (the API filters them), with the text search `q` and page-by-page loading. */
+/** Published future events (the API filters them), with text search `q`, category filter and paging. */
 class EventsViewModel(
     private val events: EventRepository,
     private val context: CoroutineContext = Dispatchers.Main.immediate,
@@ -51,6 +57,12 @@ class EventsViewModel(
         state = state.copy(query = value)
     }
 
+    fun onCategorySelected(category: EventCategory?) {
+        if (state.selectedCategory == category && state.list !is LoadState.Error) return
+        state = state.copy(selectedCategory = category)
+        load()
+    }
+
     fun onSearch() = load()
 
     fun onRetry() = load()
@@ -62,7 +74,7 @@ class EventsViewModel(
         state = state.copy(list = LoadState.Content(current.copy(loadingMore = true, loadMoreError = null)))
         job = viewModelScope.launch(context) {
             val next = try {
-                val page = events.listEvents(EventFilter(q = current.query, page = current.page + 1))
+                val page = events.listEvents(EventFilter(q = current.query, category = current.category, page = current.page + 1))
                 current.copy(events = current.events + page.items, page = page.page, totalPages = page.totalPages)
             } catch (e: ApiException) {
                 current.copy(loadMoreError = e.toLoadError().text)
@@ -75,13 +87,14 @@ class EventsViewModel(
 
     private fun load() {
         job?.cancel()
+        val category = state.selectedCategory
         state = state.copy(list = LoadState.Loading)
         job = viewModelScope.launch(context) {
             val query = state.query.trim().ifEmpty { null }
             val list = try {
-                val page = events.listEvents(EventFilter(q = query, page = 1))
+                val page = events.listEvents(EventFilter(q = query, category = category, page = 1))
                 if (page.items.isEmpty()) LoadState.Empty
-                else LoadState.Content(EventList(page.items, page.page, page.totalPages, query))
+                else LoadState.Content(EventList(page.items, page.page, page.totalPages, query, category))
             } catch (e: ApiException) {
                 e.toLoadError()
             } catch (e: IOException) {

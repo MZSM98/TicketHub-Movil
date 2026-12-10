@@ -15,10 +15,15 @@ import com.tickethub.ui.auth.RegisterScreen
 import com.tickethub.ui.events.EventDetailScreen
 import com.tickethub.ui.events.EventsScreen
 import com.tickethub.ui.home.HomeScreen
+import com.tickethub.ui.organizer.OrganizerSalesScreen
 import com.tickethub.ui.purchase.CheckoutScreen
 import com.tickethub.ui.purchase.Confirmation
 import com.tickethub.ui.purchase.ConfirmationScreen
 import com.tickethub.ui.purchase.SelectTicketsScreen
+import com.tickethub.ui.staff.QrScannerScreen
+import com.tickethub.ui.staff.StaffEventsScreen
+import com.tickethub.ui.tickets.MyTicketsScreen
+import com.tickethub.ui.tickets.TicketDetailScreen
 import java.math.BigDecimal
 import java.time.Instant
 import kotlinx.serialization.Serializable
@@ -37,6 +42,21 @@ object RegisterRoute
 object EventsRoute
 
 @Serializable
+object MyTicketsRoute
+
+@Serializable
+data class TicketDetailRoute(val ticketId: String)
+
+@Serializable
+object StaffEventsRoute
+
+@Serializable
+data class QrScannerRoute(val eventId: Long, val eventTitle: String)
+
+@Serializable
+data class OrganizerSalesRoute(val eventId: Long, val eventTitle: String)
+
+@Serializable
 data class EventDetailRoute(val eventId: Long)
 
 @Serializable
@@ -49,6 +69,7 @@ data class CheckoutRoute(val reservationId: Long, val seatsChanged: Boolean = fa
 @Serializable
 data class ConfirmationRoute(
     val purchaseId: Long,
+    val eventId: Long,
     val eventTitle: String?,
     val zones: String,
     val quantity: Int,
@@ -56,12 +77,33 @@ data class ConfirmationRoute(
     val currency: String,
     val createdAt: String,
     val ticketsPending: Boolean,
+    val ticketIds: List<String> = emptyList(),
 ) {
     constructor(c: Confirmation) : this(
-        c.purchaseId, c.eventTitle, c.zones, c.quantity, c.total.toPlainString(), c.currency, c.createdAt.toString(), c.ticketsPending,
+        c.purchaseId,
+        c.eventId,
+        c.eventTitle,
+        c.zones,
+        c.quantity,
+        c.total.toPlainString(),
+        c.currency,
+        c.createdAt.toString(),
+        c.ticketsPending,
+        c.ticketIds,
     )
 
-    fun toConfirmation() = Confirmation(purchaseId, eventTitle, zones, quantity, BigDecimal(total), currency, Instant.parse(createdAt), ticketsPending)
+    fun toConfirmation() = Confirmation(
+        purchaseId = purchaseId,
+        eventId = eventId,
+        eventTitle = eventTitle,
+        zones = zones,
+        quantity = quantity,
+        total = BigDecimal(total),
+        currency = currency,
+        createdAt = Instant.parse(createdAt),
+        ticketsPending = ticketsPending,
+        ticketIds = ticketIds,
+    )
 }
 
 @Composable
@@ -83,12 +125,53 @@ fun TicketHubNavHost() {
             navController.navigate(LoginRoute) { popUpTo(navController.graph.id) { inclusive = true } }
         }
     }
-    val backToEvents: () -> Unit = { navController.popBackStack<EventsRoute>(inclusive = false) }
+    val backToHome: () -> Unit = { navController.popBackStack<HomeRoute>(inclusive = false) }
     NavHost(navController = navController, startDestination = start) {
         composable<LoginRoute> { LoginScreen(onLoggedIn = goHome, onRegister = { navController.navigate(RegisterRoute) }) }
         composable<RegisterRoute> { RegisterScreen(onLoggedIn = goHome, onBackToLogin = { navController.popBackStack() }) }
-        composable<HomeRoute> { HomeScreen(onEvents = { navController.navigate(EventsRoute) }) }
+        composable<HomeRoute> {
+            HomeScreen(
+                onEvent = { navController.navigate(EventDetailRoute(it)) },
+                onTicket = { navController.navigate(TicketDetailRoute(it)) },
+                onStaffEvent = { event -> navController.navigate(QrScannerRoute(event.id, event.title)) },
+                onOrganizerEvent = { event -> navController.navigate(OrganizerSalesRoute(event.id, event.title)) },
+            )
+        }
+        composable<StaffEventsRoute> {
+            StaffEventsScreen(
+                onEventSelected = { event -> navController.navigate(QrScannerRoute(event.id, event.title)) },
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable<QrScannerRoute> { entry ->
+            val route = entry.toRoute<QrScannerRoute>()
+            QrScannerScreen(
+                eventId = route.eventId,
+                eventTitle = route.eventTitle,
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable<OrganizerSalesRoute> { entry ->
+            val route = entry.toRoute<OrganizerSalesRoute>()
+            OrganizerSalesScreen(
+                eventId = route.eventId,
+                eventTitle = route.eventTitle,
+                onBack = { navController.popBackStack() },
+            )
+        }
         composable<EventsRoute> { EventsScreen(onEvent = { navController.navigate(EventDetailRoute(it)) }) }
+        composable<MyTicketsRoute> {
+            MyTicketsScreen(
+                onTicket = { navController.navigate(TicketDetailRoute(it)) },
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable<TicketDetailRoute> { entry ->
+            TicketDetailScreen(
+                ticketId = entry.toRoute<TicketDetailRoute>().ticketId,
+                onBack = { navController.popBackStack() },
+            )
+        }
         composable<EventDetailRoute> { entry ->
             EventDetailScreen(
                 entry.toRoute<EventDetailRoute>().eventId,
@@ -110,14 +193,19 @@ fun TicketHubNavHost() {
                 route.reservationId,
                 seatsChanged = route.seatsChanged,
                 onPaid = { confirmation ->
-                    // Leaves only Events under the confirmation: the purchase flow cannot be reopened with Back.
-                    navController.navigate(ConfirmationRoute(confirmation)) { popUpTo<EventsRoute>() }
+                    // Leaves Home under the confirmation: the purchase flow cannot be reopened with Back.
+                    navController.navigate(ConfirmationRoute(confirmation)) { popUpTo<HomeRoute>() }
                 },
                 onBack = { navController.popBackStack() },
-                onEvents = backToEvents,
+                onEvents = backToHome,
             )
         }
         composable<ConfirmationRoute> { entry ->
-            ConfirmationScreen(entry.toRoute<ConfirmationRoute>().toConfirmation(), onEvents = backToEvents) }
+            ConfirmationScreen(
+                confirmation = entry.toRoute<ConfirmationRoute>().toConfirmation(),
+                onMyTickets = { navController.navigate(MyTicketsRoute) },
+                onEvents = backToHome,
+            )
+        }
     }
 }

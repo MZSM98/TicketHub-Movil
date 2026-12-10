@@ -1,17 +1,21 @@
 package com.tickethub.ui.events
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -38,15 +42,24 @@ import java.time.Instant
 
 @Composable
 fun EventsScreen(onEvent: (Long) -> Unit) {
+    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
+        EventsTab(onEvent = onEvent, modifier = Modifier.padding(innerPadding))
+    }
+}
+
+@Composable
+fun EventsTab(onEvent: (Long) -> Unit, modifier: Modifier = Modifier) {
     val app = LocalContext.current.applicationContext as TicketHubApplication
     val viewModel = viewModel { EventsViewModel(app.container.eventRepository) }
     EventsContent(
         state = viewModel.state,
         onQueryChange = viewModel::onQueryChange,
+        onCategorySelected = viewModel::onCategorySelected,
         onSearch = viewModel::onSearch,
         onRetry = viewModel::onRetry,
         onLoadMore = viewModel::onLoadMore,
         onEvent = onEvent,
+        modifier = modifier,
     )
 }
 
@@ -54,30 +67,63 @@ fun EventsScreen(onEvent: (Long) -> Unit) {
 private fun EventsContent(
     state: EventsUiState,
     onQueryChange: (String) -> Unit,
+    onCategorySelected: (EventCategory?) -> Unit,
     onSearch: () -> Unit,
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
     onEvent: (Long) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-        Column(Modifier.fillMaxSize().padding(innerPadding)) {
-            Text(stringResource(R.string.events_title), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(16.dp))
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = onQueryChange,
-                label = { Text(stringResource(R.string.events_search)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-                trailingIcon = { TextButton(onClick = onSearch) { Text(stringResource(R.string.events_search_action)) } },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+    Column(modifier.fillMaxSize()) {
+        Text(
+            stringResource(R.string.events_title),
+            style = MaterialTheme.typography.headlineMedium,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        )
+        OutlinedTextField(
+            value = state.query,
+            onValueChange = onQueryChange,
+            label = { Text(stringResource(R.string.events_search)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+            trailingIcon = { TextButton(onClick = onSearch) { Text(stringResource(R.string.events_search_action)) } },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        )
+        CategoryFilterRow(state.selectedCategory, onCategorySelected)
+        when (val list = state.list) {
+            LoadState.Loading -> CenteredLoading()
+            LoadState.Empty -> CenteredMessage(stringResource(R.string.events_empty))
+            is LoadState.Error -> ErrorMessage(list, onRetry)
+            is LoadState.Content -> EventList(list.value, onLoadMore, onEvent)
+        }
+    }
+}
+
+@Composable
+private fun CategoryFilterRow(selected: EventCategory?, onSelect: (EventCategory?) -> Unit) {
+    val options = listOf(
+        null to R.string.category_all,
+        EventCategory.CONCERT to R.string.category_concert,
+        EventCategory.RECITAL to R.string.category_recital,
+        EventCategory.FESTIVAL to R.string.category_festival,
+        EventCategory.THEATER to R.string.category_theater,
+        EventCategory.SPORTS to R.string.category_sports,
+        EventCategory.OTHER to R.string.category_other,
+    )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        options.forEach { (category, labelRes) ->
+            FilterChip(
+                selected = selected == category,
+                onClick = { onSelect(category) },
+                label = { Text(stringResource(labelRes)) },
             )
-            when (val list = state.list) {
-                LoadState.Loading -> CenteredLoading()
-                LoadState.Empty -> CenteredMessage(stringResource(R.string.events_empty))
-                is LoadState.Error -> ErrorMessage(list, onRetry)
-                is LoadState.Content -> EventList(list.value, onLoadMore, onEvent)
-            }
         }
     }
 }
@@ -133,7 +179,7 @@ private fun EventsContentPreview() {
     TicketHubTheme {
         EventsContent(
             EventsUiState(list = LoadState.Content(EventList(listOf(previewEvent), page = 1, totalPages = 2))),
-            {}, {}, {}, {}, {},
+            {}, {}, {}, {}, {}, {},
         )
     }
 }
@@ -141,5 +187,5 @@ private fun EventsContentPreview() {
 @Preview(showBackground = true)
 @Composable
 private fun EventsEmptyPreview() {
-    TicketHubTheme { EventsContent(EventsUiState(list = LoadState.Empty), {}, {}, {}, {}, {}) }
+    TicketHubTheme { EventsContent(EventsUiState(list = LoadState.Empty), {}, {}, {}, {}, {}, {}) }
 }

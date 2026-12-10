@@ -46,11 +46,12 @@ internal fun PasswordField(
     @StringRes error: Int?,
     enabled: Boolean,
     @StringRes hint: Int? = null,
+    @StringRes label: Int = R.string.field_password,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(stringResource(R.string.field_password)) },
+        label = { Text(stringResource(label)) },
         isError = error != null,
         supportingText = (error ?: hint)?.let { { Text(stringResource(it)) } },
         singleLine = true,
