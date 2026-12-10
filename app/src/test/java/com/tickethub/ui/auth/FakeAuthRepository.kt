@@ -64,8 +64,8 @@ class FakeAuthRepository : AuthRepository {
     }
 
     var resetAnswer: suspend (String, String, String) -> Unit = { _, _, _ -> }
-    override suspend fun resetPassword(email: String, token: String, newPassword: String) {
-        calls += "reset $email $token $newPassword"
-        resetAnswer(email, token, newPassword)
+    override suspend fun resetPassword(email: String, code: String, newPassword: String) {
+        calls += "reset $email $code $newPassword"
+        resetAnswer(email, code, newPassword)
     }
 }
