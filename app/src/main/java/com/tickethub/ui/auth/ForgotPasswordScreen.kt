@@ -44,13 +44,13 @@ fun ForgotPasswordScreen(
     ForgotPasswordContent(
         state = viewModel.state,
         onEmailChange = viewModel::onEmailChange,
-        onTokenChange = viewModel::onTokenChange,
+        onCodeChange = viewModel::onCodeChange,
         onNewPasswordChange = viewModel::onNewPasswordChange,
         onConfirmPasswordChange = viewModel::onConfirmPasswordChange,
         onTogglePasswordsVisible = viewModel::onTogglePasswordsVisible,
         onRequestReset = viewModel::onRequestReset,
         onResetPassword = viewModel::onResetPassword,
-        onGoToTokenStep = viewModel::onGoToTokenStep,
+        onGoToCodeStep = viewModel::onGoToCodeStep,
         onBackToEmailStep = viewModel::onBackToEmailStep,
         onBackToLogin = onBackToLogin,
     )
@@ -60,13 +60,13 @@ fun ForgotPasswordScreen(
 private fun ForgotPasswordContent(
     state: ForgotPasswordUiState,
     onEmailChange: (String) -> Unit,
-    onTokenChange: (String) -> Unit,
+    onCodeChange: (String) -> Unit,
     onNewPasswordChange: (String) -> Unit,
     onConfirmPasswordChange: (String) -> Unit,
     onTogglePasswordsVisible: () -> Unit,
     onRequestReset: () -> Unit,
     onResetPassword: () -> Unit,
-    onGoToTokenStep: () -> Unit,
+    onGoToCodeStep: () -> Unit,
     onBackToEmailStep: () -> Unit,
     onBackToLogin: () -> Unit,
 ) {
@@ -91,13 +91,13 @@ private fun ForgotPasswordContent(
                         state = state,
                         onEmailChange = onEmailChange,
                         onRequestReset = onRequestReset,
-                        onGoToTokenStep = onGoToTokenStep,
+                        onGoToCodeStep = onGoToCodeStep,
                         onBackToLogin = onBackToLogin,
                     )
-                    ForgotStep.RESET_WITH_TOKEN -> ResetWithTokenStep(
+                    ForgotStep.RESET_WITH_CODE -> ResetWithCodeStep(
                         state = state,
                         onEmailChange = onEmailChange,
-                        onTokenChange = onTokenChange,
+                        onCodeChange = onCodeChange,
                         onNewPasswordChange = onNewPasswordChange,
                         onConfirmPasswordChange = onConfirmPasswordChange,
                         onTogglePasswordsVisible = onTogglePasswordsVisible,
@@ -117,7 +117,7 @@ private fun RequestEmailStep(
     state: ForgotPasswordUiState,
     onEmailChange: (String) -> Unit,
     onRequestReset: () -> Unit,
-    onGoToTokenStep: () -> Unit,
+    onGoToCodeStep: () -> Unit,
     onBackToLogin: () -> Unit,
 ) {
     Text(stringResource(R.string.forgot_title), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
@@ -133,8 +133,8 @@ private fun RequestEmailStep(
         if (state.loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         else Text(stringResource(R.string.forgot_send))
     }
-    OutlinedButton(onClick = onGoToTokenStep, enabled = !state.loading, modifier = Modifier.fillMaxWidth()) {
-        Text(stringResource(R.string.forgot_already_have_token))
+    OutlinedButton(onClick = onGoToCodeStep, enabled = !state.loading, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.forgot_already_have_code))
     }
     TextButton(onClick = onBackToLogin, enabled = !state.loading, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.register_go_login))
@@ -142,10 +142,10 @@ private fun RequestEmailStep(
 }
 
 @Composable
-private fun ResetWithTokenStep(
+private fun ResetWithCodeStep(
     state: ForgotPasswordUiState,
     onEmailChange: (String) -> Unit,
-    onTokenChange: (String) -> Unit,
+    onCodeChange: (String) -> Unit,
     onNewPasswordChange: (String) -> Unit,
     onConfirmPasswordChange: (String) -> Unit,
     onTogglePasswordsVisible: () -> Unit,
@@ -159,14 +159,22 @@ private fun ResetWithTokenStep(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Text(
-            state.infoMessage ?: stringResource(R.string.reset_token_hint),
+            state.infoMessage ?: stringResource(R.string.reset_code_hint),
             color = MaterialTheme.colorScheme.onSecondaryContainer,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(12.dp),
         )
     }
     FormField(state.email, onEmailChange, R.string.field_email, state.emailError, !state.loading, KeyboardType.Email)
-    FormField(state.token, onTokenChange, R.string.field_reset_token, state.tokenError, !state.loading)
+    FormField(
+        value = state.code,
+        onValueChange = onCodeChange,
+        label = R.string.field_reset_code,
+        error = state.codeError,
+        enabled = !state.loading,
+        keyboardType = KeyboardType.Number,
+        hint = R.string.reset_code_input_hint,
+    )
     PasswordField(
         value = state.newPassword,
         onValueChange = onNewPasswordChange,
@@ -236,11 +244,11 @@ private fun ForgotPasswordRequestPreview() {
 
 @Preview(showBackground = true)
 @Composable
-private fun ForgotPasswordTokenPreview() {
+private fun ForgotPasswordCodePreview() {
     TicketHubTheme {
         ForgotPasswordContent(
             ForgotPasswordUiState(
-                step = ForgotStep.RESET_WITH_TOKEN,
+                step = ForgotStep.RESET_WITH_CODE,
                 email = "ana.lopez@example.com",
                 infoMessage = "Si el correo está registrado, recibirás instrucciones para restablecer tu contraseña",
             ),

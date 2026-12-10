@@ -17,20 +17,20 @@ import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-private const val RESET_TOKEN_MIN_LENGTH = 10
-private const val RESET_TOKEN_MAX_LENGTH = 1024
+private const val RESET_CODE_LENGTH = 6
+private val RESET_CODE_REGEX = Regex("^\\d{6}$")
 
-enum class ForgotStep { REQUEST_EMAIL, RESET_WITH_TOKEN, COMPLETED }
+enum class ForgotStep { REQUEST_EMAIL, RESET_WITH_CODE, COMPLETED }
 
 data class ForgotPasswordUiState(
     val step: ForgotStep = ForgotStep.REQUEST_EMAIL,
     val email: String = "",
-    val token: String = "",
+    val code: String = "",
     val newPassword: String = "",
     val confirmPassword: String = "",
     val passwordsVisible: Boolean = false,
     @param:StringRes val emailError: Int? = null,
-    @param:StringRes val tokenError: Int? = null,
+    @param:StringRes val codeError: Int? = null,
     @param:StringRes val newPasswordError: Int? = null,
     @param:StringRes val confirmPasswordError: Int? = null,
     val infoMessage: String? = null,
@@ -50,8 +50,9 @@ class ForgotPasswordViewModel(
         state = state.copy(email = value, emailError = null, error = null)
     }
 
-    fun onTokenChange(value: String) {
-        state = state.copy(token = value, tokenError = null, error = null)
+    fun onCodeChange(value: String) {
+        val digits = value.filter(Char::isDigit).take(RESET_CODE_LENGTH)
+        state = state.copy(code = digits, codeError = null, error = null)
     }
 
     fun onNewPasswordChange(value: String) {
@@ -66,8 +67,8 @@ class ForgotPasswordViewModel(
         state = state.copy(passwordsVisible = !state.passwordsVisible)
     }
 
-    fun onGoToTokenStep() {
-        state = state.copy(step = ForgotStep.RESET_WITH_TOKEN, error = null)
+    fun onGoToCodeStep() {
+        state = state.copy(step = ForgotStep.RESET_WITH_CODE, error = null)
     }
 
     fun onBackToEmailStep() {
@@ -93,7 +94,7 @@ class ForgotPasswordViewModel(
                 state.copy(
                     loading = false,
                     email = email,
-                    step = ForgotStep.RESET_WITH_TOKEN,
+                    step = ForgotStep.RESET_WITH_CODE,
                     infoMessage = message,
                 )
             } catch (e: ApiException) {
@@ -107,15 +108,15 @@ class ForgotPasswordViewModel(
     fun onResetPassword() {
         if (state.loading) return
         val email = state.email.trim()
-        val token = state.token.trim()
+        val code = state.code.trim()
         val emailError = when {
             email.isEmpty() -> R.string.error_required
             !isValidEmail(email) -> R.string.error_email_invalid
             else -> null
         }
-        val tokenError = when {
-            token.isEmpty() -> R.string.error_required
-            token.length < RESET_TOKEN_MIN_LENGTH || token.length > RESET_TOKEN_MAX_LENGTH -> R.string.error_token_invalid
+        val codeError = when {
+            code.isEmpty() -> R.string.error_required
+            !RESET_CODE_REGEX.matches(code) -> R.string.error_code_invalid
             else -> null
         }
         val newPasswordError = when {
@@ -131,10 +132,10 @@ class ForgotPasswordViewModel(
             state.confirmPassword != state.newPassword -> R.string.profile_password_mismatch
             else -> null
         }
-        if (emailError != null || tokenError != null || newPasswordError != null || confirmError != null) {
+        if (emailError != null || codeError != null || newPasswordError != null || confirmError != null) {
             state = state.copy(
                 emailError = emailError,
-                tokenError = tokenError,
+                codeError = codeError,
                 newPasswordError = newPasswordError,
                 confirmPasswordError = confirmError,
             )
@@ -144,10 +145,14 @@ class ForgotPasswordViewModel(
         state = state.copy(loading = true, error = null)
         viewModelScope.launch(context) {
             state = try {
-                auth.resetPassword(email, token, state.newPassword)
-                state.copy(loading = false, step = ForgotStep.COMPLETED, newPassword = "", confirmPassword = "", token = "")
+                auth.resetPassword(email, code, state.newPassword)
+                state.copy(loading = false, step = ForgotStep.COMPLETED, newPassword = "", confirmPassword = "", code = "")
             } catch (e: ApiException) {
-                state.copy(loading = false, error = e.toUiText())
+                if (e.code == "INVALID_RESET_CODE") {
+                    state.copy(loading = false, codeError = R.string.error_code_invalid, error = null)
+                } else {
+                    state.copy(loading = false, error = e.toUiText())
+                }
             } catch (e: IOException) {
                 state.copy(loading = false, error = e.toUiText())
             }

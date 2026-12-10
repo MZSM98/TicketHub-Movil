@@ -23,13 +23,14 @@ internal fun FormField(
     @StringRes error: Int?,
     enabled: Boolean,
     keyboardType: KeyboardType = KeyboardType.Text,
+    @StringRes hint: Int? = null,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(stringResource(label)) },
         isError = error != null,
-        supportingText = error?.let { { Text(stringResource(it)) } },
+        supportingText = (error ?: hint)?.let { { Text(stringResource(it)) } },
         singleLine = true,
         enabled = enabled,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Next),

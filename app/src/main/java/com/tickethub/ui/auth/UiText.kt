@@ -26,6 +26,7 @@ internal fun Exception.toUiText(): UiText = when (this) {
         "INVALID_CREDENTIALS" -> UiText.Res(R.string.error_invalid_credentials)
         "ACCOUNT_SUSPENDED" -> UiText.Res(R.string.error_account_suspended)
         "EMAIL_ALREADY_REGISTERED" -> UiText.Res(R.string.error_email_taken)
+        "INVALID_RESET_CODE" -> UiText.Res(R.string.error_code_invalid)
         ROLE_NOT_SUPPORTED -> UiText.Res(R.string.error_role_not_supported)
         else -> UiText.Raw(message)
     }
