@@ -232,7 +232,7 @@ object TicketPdfExporter {
             if (!ticket.accessGate.isNullOrBlank()) {
                 add("PUERTA / ACCESO" to ticket.accessGate)
             }
-            add("ID DEL BOLETO" to ticket.id)
+            add("FOLIO DEL BOLETO" to ticket.id)
         }
 
         val valueMaxWidth = (contentWidth - 36f).toInt()
